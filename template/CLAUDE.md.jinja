@@ -55,6 +55,7 @@ All harness scripts run with the project interpreter: `.venv/bin/python harness/
 | Regression only | `.venv/bin/python harness/verify_feature.py --regression` |
 | Change status | `.venv/bin/python harness/change.py list` |
 | Everything CI runs | `.venv/bin/python harness/check_all.py` |
+| Audit report of a change | `.venv/bin/python harness/audit.py <NNNN>` |
 | Tests | `uv run pytest` |
 | Lint and types | `uv run ruff check .`, `uv run ruff format --check .`, `uv run pyright` |
 

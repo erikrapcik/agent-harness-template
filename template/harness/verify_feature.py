@@ -10,8 +10,10 @@ Usage:
 
 Verifying <ID> requires a clean working tree: commit the implementation first
 (`git commit -m "<ID>: <title>"`). Steps, stopping at the first failure:
-integrity check, static checks from [tool.harness.verify] (ruff, pyright, import-linter),
-architecture tests, the feature's own tests (tests/features/test_<ID>_*.py), its acceptance
+integrity check, diff size of the feature (its `<ID>:` commits on the change branch, at most
+`max_diff_lines`; a larger feature must be split), secret scan, security scan (bandit, blocking
+at `security_severity`), static checks from [tool.harness.verify] (ruff, pyright,
+import-linter), architecture tests, the feature's own tests (tests/features/test_<ID>_*.py), its acceptance
 tests, its eval scenarios in offline mode, and the regression set (tests and acceptance tests
 of every other done feature).
 
@@ -38,6 +40,11 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 import common
 import integrity
+
+sys.path.insert(0, str(Path(__file__).resolve().parent / "checks"))
+
+import secret_scan
+import security_scan
 
 VERIFY_LOG = "harness/logs/verify.jsonl"
 
@@ -91,6 +98,79 @@ def run_regression(
         return StepResult("regression", True, "no passing features yet")
     timeout = int(cfg.verify["step_timeout_s"])
     return run_step(root, "regression", pytest_cmd(cfg, targets), timeout)
+
+
+def feature_commits(root: Path, cfg: common.Config, feature_id: str) -> list[str]:
+    """The feature's own commits on this branch: subject `<ID>: ...`, except the record
+    commits the harness makes (`<ID>: verified`, `<ID>: blocked by ...`)."""
+    base = common.merge_base(root, cfg.main_branch)
+    span = f"{base}..HEAD" if base else "HEAD"
+    out = common.git(root, "log", "--format=%H%x00%s", span, check=False)
+    commits: list[str] = []
+    for line in out.splitlines():
+        sha, _, subject = line.partition("\0")
+        if not subject.startswith(f"{feature_id}:"):
+            continue
+        rest = subject[len(feature_id) + 1 :].strip()
+        if rest == "verified" or rest.startswith("blocked by "):
+            continue
+        commits.append(sha)
+    return commits
+
+
+def feature_diff_lines(
+    root: Path, cfg: common.Config, feature_id: str
+) -> tuple[int, dict[str, int]]:
+    """Added plus deleted lines of the feature's commits per file, without excluded paths."""
+    exclude = [str(p) for p in cfg.verify.get("diff_exclude", [])]
+    per_file: dict[str, int] = {}
+    for sha in feature_commits(root, cfg, feature_id):
+        out = common.git(root, "show", "--numstat", "--format=", sha, check=False)
+        for line in out.splitlines():
+            parts = line.split("\t")
+            if len(parts) != 3 or not parts[0].isdigit() or not parts[1].isdigit():
+                continue  # binary files count as zero lines
+            path = parts[2]
+            if any(common.glob_match(path, pattern) for pattern in exclude):
+                continue
+            per_file[path] = per_file.get(path, 0) + int(parts[0]) + int(parts[1])
+    return sum(per_file.values()), per_file
+
+
+def diff_size_step(root: Path, cfg: common.Config, feature_id: str) -> StepResult:
+    cap = int(cfg.verify.get("max_diff_lines", 0) or 0)
+    total, per_file = feature_diff_lines(root, cfg, feature_id)
+    if cap <= 0:
+        return StepResult("diff size", True, f"{total} lines changed (no cap)")
+    if total <= cap:
+        return StepResult("diff size", True, f"{total} of at most {cap} lines changed")
+    largest = sorted(per_file.items(), key=lambda item: -item[1])[:8]
+    detail = "\n".join(f"  {lines:>6}  {path}" for path, lines in largest)
+    return StepResult(
+        "diff size",
+        False,
+        f"{feature_id} changes {total} lines, more than the cap of {cap} "
+        "([tool.harness.verify] max_diff_lines). The feature is too large for one reviewable "
+        "step: split it. Write a question in harness/questions.md that proposes smaller "
+        "features; the planner splits it through the change.\nLargest files:\n" + detail,
+    )
+
+
+def secrets_step(root: Path) -> StepResult:
+    findings = secret_scan.scan(root, False)
+    lines = [f"finding: {f}" for f in findings]
+    return StepResult("secret scan", not findings, "\n".join(lines) or "clean")
+
+
+def security_step(root: Path, cfg: common.Config) -> StepResult:
+    try:
+        blocking, info = security_scan.scan(root, cfg)
+    except common.HarnessError as exc:
+        return StepResult("security scan", False, str(exc))
+    lines = [f"blocking: {f}" for f in blocking] + [f"info: {f}" for f in info]
+    if blocking:
+        lines.append("Fix the code. A justified exception gets `# nosec <test id>` with a reason.")
+    return StepResult("security scan", not blocking, "\n".join(lines) or "clean")
 
 
 def blocking_questions(root: Path, feature_id: str) -> list[str]:
@@ -179,6 +259,9 @@ def verification_steps(
         return StepResult("integrity", result.ok, "\n".join(result.lines()) or "ok")
 
     steps.append(("integrity", integrity_step))
+    steps.append(("diff size", lambda: diff_size_step(root, cfg, feature["id"])))
+    steps.append(("secret scan", lambda: secrets_step(root)))
+    steps.append(("security scan", lambda: security_step(root, cfg)))
     for static in cfg.verify["static"]:
         steps.append(
             (static["name"], lambda s=static: run_step(root, s["name"], s["cmd"], timeout))

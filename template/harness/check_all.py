@@ -5,8 +5,8 @@ Usage:
 
 Runs every step (it does not stop at the first failure, so one run shows all problems) and
 exits 1 if any step failed. Steps:
-  ruff, format, pyright, imports, pytest, integrity, trace, change, prompts, secrets, lock,
-  docs, evals
+  ruff, format, pyright, imports, pytest, integrity, trace, change, prompts, secrets,
+  security, lock, docs, evals
 `change` runs only on a change branch; `evals` runs the offline eval runner once
 evals/run_evals.py exists. Tools are taken from the interpreter's environment (.venv).
 """
@@ -72,6 +72,7 @@ STEPS: dict[str, Callable[[Path], tuple[str, str]]] = {
     "change": change_step,
     "prompts": command(PY, str(HARNESS / "checks/prompt_versions.py")),
     "secrets": command(PY, str(HARNESS / "checks/secret_scan.py")),
+    "security": command(PY, str(HARNESS / "checks/security_scan.py")),
     "lock": command(PY, str(HARNESS / "checks/lock_trailers.py")),
     "docs": command(PY, str(HARNESS / "gen_docs.py"), "--check"),
     "evals": evals_step,

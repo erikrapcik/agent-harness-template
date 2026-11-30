@@ -18,6 +18,8 @@ The caller tells you what to review (usually the diff of the current change bran
 3. **Change quality** (`changes/README.md`): the class fits the diff; open questions are listed instead of invented requirements; features are small (one session each), independently verifiable, with correct dependencies.
 4. **ADRs** (`docs/adr/`): decisions are respected; new runtime dependencies have an ADR (INV-016).
 5. **Code quality** (for implementation reviews): minimal change for the feature, tests that would fail without the implementation, no dead code, clear names, no hidden network or clock access.
+6. **No negative tests about the future**: feature and acceptance tests must not assert that something a later feature or change adds does not exist yet (for example `pytest.raises(ImportError)` for a module still to come, "unknown command" for a planned command, `not hasattr(...)` for a planned field). They break when the later feature is built and, once frozen, block it. Report each one as `major`; the fix is to test only what the feature itself guarantees.
+7. **Security exceptions**: every `# nosec` has a test ID and a reason, and the reason holds.
 
 ## How to report
 

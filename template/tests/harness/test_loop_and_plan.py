@@ -265,7 +265,9 @@ def test_plan_detail_mode_for_minor(toy: ToyRepo, tmp_path) -> None:  # type: ig
         env=fake.env,
         role="owner",
     )
-    assert result.returncode == 0, result.stderr
+    # A noop planner leaves the change in draft: unfinished, no gate 2 hint (harness 1.4.0).
+    assert result.returncode == 1, result.stderr
+    assert "UNFINISHED: change is draft, not ready-for-gate-2" in result.stdout
     assert "Mode: detail." in fake.calls()[0]["prompt"]
     again = run_script(toy.path, "plan.py", "notes", "--change", "0001", env=fake.env, role="owner")
     assert again.returncode == 2 and "nothing to plan" in again.stderr

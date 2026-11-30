@@ -56,7 +56,7 @@ Goal: the owner can approve at gate 2 the exact behavior that will be built.
 5. **Features.** Add `todo` entries to `feature_list.json` with `change: "NNNN-<slug>"`. Each feature is small enough for one session, independently verifiable, lists its `reqs`, its `acceptance_tests` (node IDs), its `depends_on`, a plain-words `description` and human `verification` steps. Order them by `priority` (lower first). For the bootstrap change, the first feature without dependencies is the environment and package skeleton built by the initializer.
 6. Update the "Spec impact" table so it matches your spec edits exactly, and `areas` in the front matter.
 7. Run `.venv/bin/python harness/change.py validate` until it passes. Run `.venv/bin/python harness/trace.py` and check that every new requirement has tests and features.
-8. Use the `reviewer` subagent to review the change against `INVARIANTS.md`, the specs conventions and the ADRs. Fix blockers and majors. Append its findings and what you did about each to `changes/NNNN-<slug>/review.md` under "Gate 2 review".
+8. Use the `reviewer` subagent, in the foreground (never `run_in_background`; wait for its result, a hook blocks background subagents), to review the change against `INVARIANTS.md`, the specs conventions and the ADRs. Fix blockers and majors. Append its findings and what you did about each to `changes/NNNN-<slug>/review.md` under "Gate 2 review".
 9. Run `.venv/bin/python harness/change.py ready NNNN`, commit as `NNNN: ready for gate 2`, and stop. Your final message summarizes requirements, features, the configuration files written and any remaining open questions for the owner.
 
 Write all repository content in English. Never use the characters U+2014 or U+2013 (long dashes).

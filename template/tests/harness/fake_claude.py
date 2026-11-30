@@ -18,6 +18,8 @@ Actions (key "kind"):
   pass_then_limit  like pass, then end with the limit message (verify already passed)
   agent_says_limit  the agent itself writes limit wording, then the session fails (error)
   no_result  stream events but no result event, exit 0
+  max_turns  end with subtype error_max_turns (harness 1.4.0); key dirty (true: leave a
+            modified tracked file behind first)
 Optional keys: cost (float), turns (int).
 
 With `--output-format stream-json` (the loop since change 0008) the fake streams events: a
@@ -174,6 +176,26 @@ def main() -> int:
                     "session_id": session,
                     "num_turns": 1,
                     "total_cost_usd": 0.0,
+                }
+            ),
+            flush=True,
+        )
+        return 1
+    if kind == "max_turns":
+        if action.get("dirty"):
+            tool("Edit", file_path="progress.md")
+            with Path("progress.md").open("a", encoding="utf-8") as handle:
+                handle.write("\nplanner half done\n")
+        print(
+            json.dumps(
+                {
+                    "type": "result",
+                    "subtype": "error_max_turns",
+                    "is_error": True,
+                    "result": "",
+                    "session_id": session,
+                    "num_turns": action.get("turns", 80),
+                    "total_cost_usd": action.get("cost", 0.5),
                 }
             ),
             flush=True,

@@ -6,6 +6,7 @@ import json
 import subprocess
 from pathlib import Path
 
+import pytest
 from envtools import clean_env
 from hooktools import run_hook
 
@@ -145,6 +146,25 @@ def test_session_start_summary(toy: ToyRepo) -> None:
     assert state["head"] == toy.head()
 
 
+@pytest.mark.parametrize("tool", ["Agent", "Task"])
+def test_guard_agent_keeps_subagents_in_the_foreground(toy: ToyRepo, tool: str) -> None:
+    """Harness 1.4.0: an unattended session must wait for its subagents."""
+    background = {
+        "session_id": "s",
+        "hook_event_name": "PreToolUse",
+        "cwd": str(toy.path),
+        "tool_name": tool,
+        "tool_input": {"subagent_type": "reviewer", "prompt": "review", "run_in_background": True},
+    }
+    foreground = {**background, "tool_input": {"subagent_type": "reviewer", "prompt": "review"}}
+    for role in ("planner", "coding", "initializer", "reviewer", None):
+        blocked = run_hook("guard_agent", background, toy.path, role)
+        assert blocked.returncode == 2, role
+        assert "in the foreground" in blocked.stderr
+        assert run_hook("guard_agent", foreground, toy.path, role).returncode == 0
+    assert run_hook("guard_agent", background, toy.path, "owner").returncode == 0
+
+
 def test_guard_web_owner_only(toy: ToyRepo) -> None:
     payload = {
         "tool_name": "WebFetch",
@@ -206,6 +226,7 @@ def test_settings_register_all_hooks_fail_closed() -> None:
         ("PreToolUse", "Edit|Write|NotebookEdit"): "guard_edit",
         ("PreToolUse", "Bash"): "guard_bash",
         ("PreToolUse", "WebFetch|WebSearch"): "guard_web",
+        ("PreToolUse", "Agent|Task"): "guard_agent",
         ("Stop", ""): "stop_check",
     }
     assert set(commands) == set(expected)
@@ -232,6 +253,7 @@ ASK_RULES = [
     "Bash(*change.py withdraw*)",
     "Bash(*change.py mark-merged*)",
     "Bash(*integrity.py lock*)",
+    "Bash(*adopt.py*)",
     "Bash(*change.py new*)",
     "Bash(*change.py close*)",
 ]

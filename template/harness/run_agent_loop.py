@@ -25,6 +25,12 @@ HARNESS_SILENCE_WARN (default 5m) without agent activity, harness/state/loop-liv
 `harness/status.py --watch`, and a macOS notification when the loop stops (HARNESS_NOTIFY=0
 turns it off). Run it under `caffeinate -i` so the Mac does not sleep.
 
+Before each session (harness 1.4.0) the loop runs the regression set. A red regression
+together with an open question stops the loop at once (`red_regression_with_open_question`):
+an agent cannot repair the base while the owner's answer is pending, and every further session
+would start from a broken state. A red regression without open questions is passed to the
+session, which must repair it first (INV-003).
+
 Stops on: max sessions, optional cost budget, STALL_LIMIT sessions in a row without a newly
 passing feature, nothing buildable left (done, blocked or waiting), a dirty tree after a
 session, a usage limit beyond the wait budget, or Ctrl-C. Refuses to start on main, off a
@@ -246,12 +252,30 @@ def block_feature(root: Path, change_id: str, feature: dict[str, Any], attempts:
     return qid
 
 
+RED_NOTE = (
+    "The regression set is red before this session starts ({detail}). Repair it first, as its "
+    "own commit, before you work on your feature (INV-003)."
+)
+
+
+def regression_gate(root: Path, cfg: common.Config) -> tuple[bool, str]:
+    """(green, short detail) of the regression set before a session."""
+    verify = common.load_harness_module("verify_feature")
+    result = verify.run_regression(root, cfg, common.load_features(root))
+    if result.ok:
+        return True, ""
+    lines = [line for line in result.output.splitlines() if line.strip()]
+    failed = [line for line in lines if line.startswith(("FAILED", "ERROR"))]
+    return False, "; ".join((failed or lines[-3:])[:5])[:600]
+
+
 def session_prompt(
     role: str,
     feature: dict[str, Any],
     change_id: str,
     attempt: int,
     resume: dict[str, Any] | None = None,
+    red: str | None = None,
 ) -> str:
     extra = [
         f"Role: {role} (HARNESS_ROLE is set for you; never change it).",
@@ -265,6 +289,8 @@ def session_prompt(
                 what=f"session on {feature['id']}", at=agent_session.local_time(resume.get("end"))
             )
         )
+    if red:
+        extra.append(RED_NOTE.format(detail=red))
     return agent_session.prompt_text(role, extra)
 
 
@@ -380,6 +406,17 @@ def run_loop(root: Path, cfg: common.Config, limits: Limits, dry_run: bool) -> S
         if feature is None:
             summary.stop_reason, summary.next_action = why_nothing(root, change_id)
             return summary
+        green, red = regression_gate(root, cfg)
+        questions = common.open_questions(root)
+        if not green and questions:
+            ids = ", ".join(q.id for q in questions)
+            summary.stop_reason = "red_regression_with_open_question"
+            summary.next_action = (
+                f"the regression is red ({red}) and {ids} {'is' if len(questions) == 1 else 'are'} "
+                "open; answer the question(s) in harness/questions.md and get the regression green "
+                "(verify_feature.py --regression), then run the loop again"
+            )
+            return summary
         if summary.sessions >= limits.max_sessions:
             summary.stop_reason, summary.next_action = (
                 "max_sessions",
@@ -405,7 +442,7 @@ def run_loop(root: Path, cfg: common.Config, limits: Limits, dry_run: bool) -> S
             write_attempts(root, attempts)
             continue
         attempt = attempts.get(feature["id"], 0) + 1
-        prompt = session_prompt(role, feature, change_id, attempt, resume)
+        prompt = session_prompt(role, feature, change_id, attempt, resume, None if green else red)
         if dry_run:
             print(f"[dry run] session {summary.sessions + 1}: role {role}, feature {feature['id']}")
             summary.stop_reason, summary.next_action = "dry_run", "run without --dry-run"
@@ -451,6 +488,7 @@ def run_loop(root: Path, cfg: common.Config, limits: Limits, dry_run: bool) -> S
             "change": change_id,
             "attempt": attempt,
             "session_id": result.session_id,
+            "model": result.model,
             "exit_code": result.exit_code,
             "turns": result.turns,
             "cost_usd": result.cost_usd,

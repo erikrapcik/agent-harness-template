@@ -13,6 +13,7 @@ dependencies = []
 
 [dependency-groups]
 dev = [
+    "bandit>=1.8.6",
     "import-linter>=2.17",
     "jsonschema>=4.26.0",
     "pyright>=1.1.414",
@@ -64,7 +65,7 @@ ignore = [
 [tool.pyright]
 pythonVersion = "{{ python_version }}"
 include = ["src", "harness", "tests", "evals", ".claude/hooks"]
-extraPaths = ["harness", "tests/harness", "tests/architecture", ".claude/hooks"]
+extraPaths = ["harness", "harness/checks", "tests/harness", "tests/architecture", ".claude/hooks"]
 exclude = ["**/__pycache__", ".venv", "docs/inputs"]
 venvPath = "."
 venv = ".venv"
@@ -164,6 +165,15 @@ initializer_change = ""
 max_wait = "8h"
 silence_warn = "5m"
 notify = true
+
+[tool.harness.verify]
+# Harness 1.4.0. Security scan (bandit on src_dir): findings at this severity or above block
+# verify_feature.py and check_all.py; off, low, medium or high.
+security_severity = "high"
+# Size cap of one feature: added plus deleted lines of its `<ID>:` commits, without the
+# paths in diff_exclude (defaults in harness/common.py). Over the cap means: split the feature.
+# 0 turns the cap off.
+max_diff_lines = 600
 
 [tool.harness.architecture]
 # Modules allowed to read the clock or randomness (INV-008) and the adapter layer (INV-007).

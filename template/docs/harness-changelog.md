@@ -4,6 +4,17 @@ The ratchet log of the development harness: what was added or removed, and why. 
 
 Since 1.3.0 the harness is distributed as a Copier template; each version here is a template tag `vX.Y.Z`. Change numbers in entries up to 1.2.0 refer to the repository the harness was extracted from, not to this project's `changes/`.
 
+## 1.4.0 (template release, 2026-11-30)
+
+Findings from the first long unattended runs, made generic for every project on the template.
+
+- `harness/audit.py <change>`: Markdown audit report of a change: harness version it was built with (`Harness-Template` trailer and lock), gates with time and who recorded them, features, agent sessions (role, session id, model, turns, cost, outcome), commits with trailers, verification results, reviewer findings and questions. Session records now carry the model.
+- Security scan: `harness/checks/security_scan.py` runs bandit on the product source; findings at `security_severity` (default high) block `verify_feature.py` and `check_all.py`. `verify_feature.py` also runs the secret scan.
+- Diff size cap: `verify_feature.py` sums the added and deleted lines of the feature's own `<ID>:` commits; over `max_diff_lines` (default 600, 0 turns it off) the feature must be split.
+- No negative tests about the future: the coding prompt forbids asserting that something a later feature adds does not exist yet; the reviewer reports such tests as major.
+- Loop: before each session the regression set runs; red together with an open question stops the loop at once (`red_regression_with_open_question`); red without questions is handed to the session as its first task.
+- `plan.py`: subagents run in the foreground only (hook `guard_agent` blocks `run_in_background` for agent roles); a session that failed, hit the turn limit or left a detail change not ready for gate 2 is logged as unfinished, prints no gate hint and can be resumed with `--change NNNN --continue` (also on the tree it left).
+
 ## 1.3.0 (template release, 2026-11-30)
 
 The harness becomes a Copier template, so every project that uses it pulls improvements with `copier update`.

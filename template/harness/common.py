@@ -86,6 +86,17 @@ DEFAULT_CONFIG: dict[str, Any] = {
     "evals": {"target": ""},
     "verify": {
         "step_timeout_s": 900,
+        # Harness 1.4.0: bandit blocks at this severity (off, low, medium, high).
+        "security_severity": "high",
+        # Harness 1.4.0: added plus deleted lines of one feature's commits; 0 means no cap.
+        "max_diff_lines": 600,
+        "diff_exclude": [
+            "uv.lock",
+            "progress.md",
+            "harness/questions.md",
+            "feature_list.json",
+            "harness/protected.lock",
+        ],
         "architecture_tests": "tests/architecture",
         "static": [
             {"name": "ruff check", "cmd": ["uv", "run", "ruff", "check", "."]},

@@ -182,6 +182,7 @@ class SessionResult:
     raw: dict[str, Any] = field(default_factory=dict)
     usage_limit: waiting.Limit | None = None
     error_text: str | None = None
+    model: str | None = None
 
 
 def build_command(
@@ -386,8 +387,10 @@ def run(
         cmd, root, env, timeout_s, root / STREAM_DIR / f"{session_id}.jsonl", view, tick_s
     )
     if timed_out:
-        return SessionResult(session_id, -1, False, error=f"timed out after {timeout_s} s")
-    result = SessionResult(session_id, code, code == 0)
+        return SessionResult(
+            session_id, -1, False, error=f"timed out after {timeout_s} s", model=model
+        )
+    result = SessionResult(session_id, code, code == 0, model=model)
     data = next((e for e in reversed(events) if e.get("type") == "result"), None)
     if data is None and any("type" in e for e in events):
         result.ok = False

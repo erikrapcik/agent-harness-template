@@ -1,0 +1,67 @@
+"""Harness 1.4.0: a red regression together with an open question stops the loop at once."""
+
+from __future__ import annotations
+
+from pathlib import Path
+
+from test_loop_and_plan import Fake, run_loop
+
+from conftest import FEATURE_TEST, ToyRepo, feature, run_script
+
+QUESTION = (
+    "\n## Q-001: Which greeting?\n- Status: open\n"
+    "- Asked: 2026-11-30 by coding, feature F003, change 0001-toy\n"
+)
+
+
+def red_repo(toy: ToyRepo, *, question: bool) -> ToyRepo:
+    """F001 done, F002 buildable, then the base breaks (F001's acceptance test fails)."""
+    verified = run_script(toy.path, "verify_feature.py", "F001", role="coding")
+    assert verified.returncode == 0, verified.stdout
+    document = toy.features()
+    toy.set_features(*document["features"], feature("F002", title="Next", priority=20))
+    toy.write("tests/features/test_F002_next.py", FEATURE_TEST)
+    toy.lock()
+    toy.commit("plan F002")
+    toy.write("src/toy/__init__.py", "def answer() -> int:\n    return 41\n")
+    toy.commit("F002: break the base")
+    if question:
+        toy.write("harness/questions.md", toy.read("harness/questions.md") + QUESTION)
+        toy.commit("question")
+    return toy
+
+
+def test_red_regression_with_open_question_stops_before_any_session(
+    toy: ToyRepo, tmp_path: Path
+) -> None:
+    repo = red_repo(toy, question=True)
+    fake = Fake(tmp_path / "fake", [{"kind": "pass"}])
+    result = run_loop(repo, fake)
+    assert result.returncode == 1
+    assert "stopped because: red_regression_with_open_question" in result.stdout
+    assert "Q-001 is open" in result.stdout
+    assert "test_answer" in result.stdout or "acceptance" in result.stdout
+    assert fake.calls() == []
+
+
+def test_red_regression_without_question_goes_to_the_session(toy: ToyRepo, tmp_path: Path) -> None:
+    repo = red_repo(toy, question=False)
+    fake = Fake(tmp_path / "fake", [{"kind": "noop"}])
+    env = {"MAX_SESSIONS": "1"}
+    result = run_loop(repo, fake, **env)
+    assert "red_regression_with_open_question" not in result.stdout
+    (call,) = fake.calls()
+    assert "The regression set is red before this session starts" in call["prompt"]
+
+
+def test_open_question_with_green_regression_does_not_stop(toy: ToyRepo, tmp_path: Path) -> None:
+    verified = run_script(toy.path, "verify_feature.py", "F001", role="coding")
+    assert verified.returncode == 0
+    toy.set_features(*toy.features()["features"], feature("F002", title="Next", priority=20))
+    toy.write("harness/questions.md", toy.read("harness/questions.md") + QUESTION)
+    toy.lock()
+    toy.commit("plan F002 and question")
+    fake = Fake(tmp_path / "fake", [{"kind": "pass"}])
+    result = run_loop(toy, fake)
+    assert "red_regression_with_open_question" not in result.stdout
+    assert [c["role"] for c in fake.calls()] == ["coding"]

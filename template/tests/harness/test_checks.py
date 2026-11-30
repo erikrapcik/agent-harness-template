@@ -269,6 +269,7 @@ def test_check_all_steps(toy: ToyRepo) -> None:
         "change",
         "prompts",
         "secrets",
+        "security",
         "lock",
         "docs",
         "evals",
