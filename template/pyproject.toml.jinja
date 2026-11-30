@@ -1,0 +1,192 @@
+[project]
+name = "{{ package_name }}"
+version = "0.0.0"
+description = "{{ description }}"
+readme = "README.md"
+license = "MIT"
+license-files = ["LICENSE"]
+requires-python = ">={{ python_version }},<3.{{ (python_version.split('.')[1] | int) + 1 }}"
+dependencies = []
+
+[project.scripts]
+{{ package_name }} = "{{ package_name }}.app.cli:main"
+
+[dependency-groups]
+dev = [
+    "import-linter>=2.17",
+    "jsonschema>=4.26.0",
+    "pyright>=1.1.414",
+    "pytest>=9.2.0",
+    "ruff>=0.17.6",
+]
+
+[build-system]
+requires = ["uv_build>=0.13,<0.14"]
+build-backend = "uv_build"
+
+# ---------------------------------------------------------------------------
+# Tool configuration
+# ---------------------------------------------------------------------------
+
+[tool.uv]
+default-groups = ["dev"]
+
+[tool.ruff]
+line-length = 100
+target-version = "py{{ python_version | replace('.', '') }}"
+src = ["src", "harness", "tests", "evals", ".claude/hooks"]
+# docs/inputs/ is raw input material (legacy specs, golden tests), not project code.
+extend-exclude = ["docs/inputs"]
+
+[tool.ruff.lint]
+select = [
+    "E",   # pycodestyle errors
+    "W",   # pycodestyle warnings
+    "F",   # pyflakes
+    "I",   # isort
+    "B",   # bugbear
+    "UP",  # pyupgrade
+    "SIM", # simplify
+    "RUF", # ruff-specific
+    "PTH", # prefer pathlib
+    "S",   # bandit subset (security)
+]
+ignore = [
+    "E501", # line length is enforced by ruff format; long strings and messages stay readable
+    "S101", # assert is the pytest idiom
+    "S603", # subprocess without shell is the intended pattern in harness scripts
+    "S607", # partial executable paths (git, uv) are intended in harness scripts
+]
+
+[tool.ruff.lint.per-file-ignores]
+"tests/**" = ["S"]
+
+[tool.pyright]
+pythonVersion = "{{ python_version }}"
+include = ["src", "harness", "tests", "evals", ".claude/hooks"]
+extraPaths = ["harness", "tests/harness", "tests/architecture", ".claude/hooks"]
+exclude = ["**/__pycache__", ".venv", "docs/inputs"]
+venvPath = "."
+venv = ".venv"
+typeCheckingMode = "standard"
+# D2: strict for all product code.
+strict = ["src/{{ package_name }}"]
+
+[tool.pytest.ini_options]
+minversion = "8.0"
+testpaths = ["tests"]
+# pytest's defaults plus docs/inputs/ (input material, not project code)
+norecursedirs = ["*.egg", ".*", "_darcs", "build", "CVS", "dist", "node_modules", "venv", "{arch}", "docs/inputs"]
+addopts = ["--strict-markers", "--strict-config", "-ra", "-p", "pytester"]
+xfail_strict = true
+# Markers are registered in tests/conftest.py so they carry validation logic.
+
+# INV-007: layer boundaries (ADR 0004). AST rules for what import-linter cannot express
+# live in tests/architecture/ and use [tool.harness.architecture].
+[tool.importlinter]
+root_package = "{{ package_name }}"
+include_external_packages = true
+
+[[tool.importlinter.contracts]]
+name = "Layers: app > scheduler > agent > usecases > domain"
+type = "layers"
+layers = [
+    "{{ package_name }}.app",
+    "{{ package_name }}.scheduler",
+    "{{ package_name }}.agent",
+    "{{ package_name }}.usecases",
+    "{{ package_name }}.domain",
+]
+
+[[tool.importlinter.contracts]]
+name = "Only app imports infra"
+type = "forbidden"
+source_modules = [
+    "{{ package_name }}.scheduler",
+    "{{ package_name }}.agent",
+    "{{ package_name }}.usecases",
+    "{{ package_name }}.domain",
+]
+forbidden_modules = ["{{ package_name }}.infra"]
+
+[[tool.importlinter.contracts]]
+name = "Infra depends only on domain"
+type = "forbidden"
+source_modules = ["{{ package_name }}.infra"]
+forbidden_modules = [
+    "{{ package_name }}.app",
+    "{{ package_name }}.scheduler",
+    "{{ package_name }}.agent",
+    "{{ package_name }}.usecases",
+]
+
+[[tool.importlinter.contracts]]
+name = "Nothing in src imports {{ package_name }}.testing"
+type = "forbidden"
+source_modules = [
+    "{{ package_name }}.app",
+    "{{ package_name }}.scheduler",
+    "{{ package_name }}.agent",
+    "{{ package_name }}.usecases",
+    "{{ package_name }}.domain",
+    "{{ package_name }}.infra",
+]
+forbidden_modules = ["{{ package_name }}.testing"]
+
+# ---------------------------------------------------------------------------
+# Development harness configuration (read by harness/ scripts)
+# Product-specific names live here, never as constants in harness code.
+# ---------------------------------------------------------------------------
+
+[tool.harness]
+package = "{{ package_name }}"
+src_dir = "src/{{ package_name }}"
+python = ".venv/bin/python"
+main_branch = "main"
+
+[tool.harness.models]
+planner = "opus"
+reviewer = "opus"
+initializer = "sonnet"
+coding = "sonnet"
+
+[tool.harness.loop]
+max_sessions = 10
+max_turns = 80
+stall_limit = 3
+max_attempts = 3
+session_timeout_s = 3600
+# Optional bootstrap change; its first feature without dependencies is built by the initializer.
+# Empty: the template already ships the package skeleton.
+initializer_change = ""
+# Cost is logged when reported and is indicative only (subscription); no dollar limit by default.
+# Usage limits and progress (harness 1.2.0): total wait budget, silence warning, macOS notifications.
+max_wait = "8h"
+silence_warn = "5m"
+notify = true
+
+[tool.harness.architecture]
+# Modules allowed to read the clock or randomness (INV-008) and the adapter layer (INV-007).
+clock_modules = ["{{ package_name }}.infra.clock"]
+random_modules = ["{{ package_name }}.infra.random_source"]
+adapter_package = "{{ package_name }}.infra"
+prompts_dir = "src/{{ package_name }}/agent/prompts"
+# LLM SDKs may be imported only by adapters (INV-009).
+llm_packages = ["anthropic", "openai", "claude_agent_sdk", "litellm", "google.generativeai", "mistralai", "cohere"]
+# User-facing text only in these modules (the copy catalogue loader); empty until a product change sets it.
+copy_modules = []
+# Letters that mark user-facing text in string constants (for example "áäčďéíĺľňóôŕšťúýž");
+# empty turns the copy catalogue rule off.
+copy_letters = ""
+# Module size limit; exceptions map a quoted module name to the ADR that justifies it,
+# for example { "{{ package_name }}.x.y" = "ADR 0016" }.
+max_module_lines = 300
+module_size_exceptions = {}
+# JSON Schema files are the only other non-code files allowed in the package (INV-013).
+schemas_dir = "src/{{ package_name }}/schemas"
+
+[tool.harness.evals]
+# "module:function" called as target(scenario, context) -> str; set by the first product change.
+target = ""
+judge = ""
+threshold = 0.05

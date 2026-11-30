@@ -1,0 +1,30 @@
+"""Command line entry point for `{{ package_name }}`."""
+
+import argparse
+import sys
+from importlib.metadata import version
+
+
+def build_parser() -> argparse.ArgumentParser:
+    """Build the argument parser; the program name is fixed to `{{ package_name }}`."""
+    parser = argparse.ArgumentParser(prog="{{ package_name }}")
+    parser.add_argument(
+        "--version",
+        action="version",
+        version=f"{{ package_name }} {version('{{ package_name }}')}",
+    )
+    return parser
+
+
+def main(argv: list[str] | None = None) -> int:
+    """Run the CLI and return the process exit code.
+
+    `argv` defaults to `sys.argv[1:]` only when it is None; an empty list means no
+    arguments.
+    """
+    args = sys.argv[1:] if argv is None else argv
+    parser = build_parser()
+    parser.parse_args(args)
+    if not args:
+        sys.stdout.write(parser.format_usage())
+    return 0

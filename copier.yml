@@ -1,0 +1,71 @@
+# Copier template for the agent development harness.
+# Docs: README.md and docs/ in this repository.
+
+_min_copier_version: "9.4"
+_subdirectory: template
+_templates_suffix: .jinja
+_answers_file: .copier-answers.yml
+
+# Project state: created on copy, never overwritten by `copier update`.
+# Everything else in template/ is owned by the template and updated through a 3-way merge.
+_skip_if_exists:
+  - README.md
+  - LICENSE
+  - progress.md
+  - feature_list.json
+  - harness/approvals.json
+  - harness/protected.lock
+  - harness/questions.md
+  - specs/_retired.md
+  - evals/baseline.json
+  - evals/scenarios/**
+  - evals/fixtures/**
+  - "src/{{ package_name }}/**"
+  - tests/acceptance/**
+  - tests/features/**
+
+_message_after_copy: |
+  Project "{{ project_name }}" created from the agent harness template.
+
+  Next steps (docs/harness.md, section 13):
+    cd {{ _copier_conf.dst_path }}
+    git init -b main && git add -A && git commit -m "Initial import from agent-harness-template"
+    ./init.sh
+    HARNESS_ROLE=owner .venv/bin/python harness/adopt.py
+    .venv/bin/python harness/check_all.py
+
+_message_after_update: |
+  Template updated. Review the merge, then (docs/harness.md, section 13):
+    ./init.sh
+    HARNESS_ROLE=owner .venv/bin/python harness/adopt.py
+    .venv/bin/python harness/check_all.py
+
+project_name:
+  type: str
+  help: Human readable project name
+  validator: "{% if not project_name.strip() %}Required{% endif %}"
+
+package_name:
+  type: str
+  help: Python package name (also the distribution and command name)
+  default: "{{ project_name | lower | regex_replace('[^a-z0-9]+', '_') | regex_replace('^_+|_+$', '') }}"
+  validator: >-
+    {% if not (package_name | regex_search('^[a-z][a-z0-9_]*$')) %}Use lowercase letters, digits and underscores, starting with a letter{% endif %}
+
+description:
+  type: str
+  help: One line description of the product
+  default: "{{ project_name }}, built through a spec-driven agent harness."
+
+python_version:
+  type: str
+  help: Python version
+  choices:
+    - "3.12"
+    - "3.13"
+  default: "3.12"
+
+owner_name:
+  type: str
+  help: Owner (copyright holder and approver of gates)
+  validator: "{% if not owner_name.strip() %}Required{% endif %}"

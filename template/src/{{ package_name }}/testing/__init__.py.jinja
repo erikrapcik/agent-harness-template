@@ -1,0 +1,9 @@
+"""Public test-facing helpers (fakes, scripted model, fixed clock).
+
+Acceptance tests import only this package and the public interfaces declared in specs/.
+Nothing in src/{{ package_name }} imports this package.
+"""
+
+from {{ package_name }}.testing.cli import CliResult, run_cli
+
+__all__ = ["CliResult", "run_cli"]

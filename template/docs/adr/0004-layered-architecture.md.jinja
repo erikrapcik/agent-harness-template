@@ -1,0 +1,38 @@
+# 0004. Layered architecture enforced by import contracts
+
+- Status: accepted
+- Date: 2026-11-27
+- Change: 0000-harness
+
+## Context
+
+Agents produce working code that often couples layers: domain logic that reads the clock, use cases that call HTTP directly, tests that reach into internals. Each shortcut is small; together they make the product untestable and the LLM calls unobservable.
+
+## Decision
+
+The package `{{ package_name }}` has these layers, top may import from below, never the reverse:
+
+| Layer | Purpose |
+|---|---|
+| `{{ package_name }}.app` | composition root, CLI, wiring of adapters to ports |
+| `{{ package_name }}.scheduler` | time-driven orchestration (ticks, jobs) |
+| `{{ package_name }}.agent` | operational harness: prompts, ModelRunner usage, output validation, budget |
+| `{{ package_name }}.usecases` | use-case operations with side effects expressed through ports |
+| `{{ package_name }}.domain` | pure models, rules and ports (Protocols); no I/O, no clock, no LLM, no third-party imports |
+| `{{ package_name }}.infra` | adapters implementing ports; imported only by `app` |
+| `{{ package_name }}.testing` | public test-facing helpers; may import anything; nothing in `src` imports it |
+
+The layer called `tools` in the bootstrap brief is named `usecases`, because "tools" means functions exposed to the model in LLM products.
+
+Enforcement: import-linter contracts in `pyproject.toml` (layers, forbidden imports of `infra` and `testing`, no third-party imports in `domain`) and AST architecture tests in `tests/architecture/` for what import-linter cannot express (clock, randomness, network and subprocess use, prompt locations, acceptance test imports). pyright runs strict on all of `src/{{ package_name }}`; exceptions for untyped third-party libraries in `infra` require an ADR.
+
+## Consequences
+
+- Domain and use cases are testable with fakes from `{{ package_name }}.testing`.
+- Adapters (messaging platform, LLM provider) can be swapped without touching the domain.
+- Some code needs explicit ports where a direct call would be shorter.
+
+## Alternatives considered
+
+- No enforced layering, rely on review: does not survive unattended sessions.
+- Hexagonal naming (`ports`, `adapters`) as top-level packages: equivalent, but spreads one concept over more packages.
