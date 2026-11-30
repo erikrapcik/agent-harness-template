@@ -100,7 +100,8 @@ def test_audit_report_covers_gates_sessions_commits_verify_review_and_questions(
     # harness version the change was built with
     assert "| template adopted before the change | v1.4.0" in report
     # gates: when and by whom
-    assert "| gate 2 | 2026-11-27T10:00:00+00:00 | Toy |" in report
+    author = repo.git("log", "-1", "--format=%an", "--grep=^0001: gate 2 approved").strip()
+    assert f"| gate 2 | 2026-11-27T10:00:00+00:00 | {author} |" in report
     # sessions: role, session id, model, turns, cost; other changes excluded
     assert "| planner | detail | sess-plan | opus | 41 | 1.25 | success |" in report
     assert "| coding | F001 | sess-code | sonnet | 12 | 0.40 | passed |" in report

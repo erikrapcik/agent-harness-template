@@ -23,7 +23,8 @@ def red_repo(toy: ToyRepo, *, question: bool) -> ToyRepo:
     toy.write("tests/features/test_F002_next.py", FEATURE_TEST)
     toy.lock()
     toy.commit("plan F002")
-    toy.write("src/toy/__init__.py", "def answer() -> int:\n    return 41\n")
+    # A different size than the original, so a cached .pyc from the same second is not reused.
+    toy.write("src/toy/__init__.py", "def answer() -> int:\n    return 40 + 1  # broken\n")
     toy.commit("F002: break the base")
     if question:
         toy.write("harness/questions.md", toy.read("harness/questions.md") + QUESTION)
