@@ -1,0 +1,23 @@
+[project]
+name = "agent-harness-template"
+version = "0.0.0"
+description = "Copier template for the agent development harness (template tests only)."
+requires-python = ">=3.12"
+dependencies = []
+
+[dependency-groups]
+dev = [
+    "copier>=9.4",
+    "pytest>=9.2.0",
+]
+
+[tool.uv]
+package = false
+default-groups = ["dev"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = ["--strict-markers", "-ra"]
+markers = [
+    "slow: generates a project and runs init.sh and check_all (minutes, needs network for uv)",
+]

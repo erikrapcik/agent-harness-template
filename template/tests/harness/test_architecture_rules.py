@@ -272,7 +272,11 @@ def test_h21_import_linter_contracts_fail_on_planted_violation(tmp_path: Path) -
         "importlinter"
     ]
     assert len(contracts["contracts"]) >= 4
-    package = str(tomllib.loads((root / "pyproject.toml").read_text(encoding="utf-8"))["tool"]["harness"]["package"])
+    package = str(
+        tomllib.loads((root / "pyproject.toml").read_text(encoding="utf-8"))["tool"]["harness"][
+            "package"
+        ]
+    )
     shutil.copytree(root / "src" / package, tmp_path / "src" / package)
     shutil.copy(root / "pyproject.toml", tmp_path / "pyproject.toml")
     from envtools import clean_env

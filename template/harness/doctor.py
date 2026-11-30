@@ -86,7 +86,10 @@ def run_checks(root: Path) -> list[Check]:
         return (
             ("OK", f"{python.relative_to(root)} is Python {out}")
             if out == expected
-            else ("FAIL", f"{python} is Python {out or '?'}, expected {expected or '?'} (.python-version)")
+            else (
+                "FAIL",
+                f"{python} is Python {out or '?'}, expected {expected or '?'} (.python-version)",
+            )
         )
 
     def uv() -> tuple[str, str]:

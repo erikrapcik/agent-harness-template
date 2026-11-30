@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import json
 import subprocess
+from pathlib import Path
 
 import pytest
 from envtools import clean_env
@@ -296,7 +297,9 @@ def test_pr_gate_requires_a_valid_change(toy: ToyRepo) -> None:
 def test_pr_gate_accepts_valid_retroactive_bootstrap(toy: ToyRepo) -> None:
     import shutil
 
-    shutil.copytree(ROOT / "changes/0000-harness", toy.path / "changes/0000-harness")
+    shutil.copytree(
+        Path(__file__).parent / "fixtures/0000-harness", toy.path / "changes/0000-harness"
+    )
     toy.set_approval("0000-harness", final="merged", retroactive=True)
     result = checks(toy, "pr_gate.py", "--branch", "harness/bootstrap")
     assert result.returncode == 0, result.stdout

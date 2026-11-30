@@ -39,9 +39,10 @@ def load_settings(root: Path) -> Settings:
         document = tomllib.load(handle)
     harness = document.get("tool", {}).get("harness", {})
     arch = harness.get("architecture", {})
-    package = harness.get("package") or re.sub(
-        r"[^A-Za-z0-9_]", "_", str(document.get("project", {}).get("name", ""))
-    ).lower()
+    package = (
+        harness.get("package")
+        or re.sub(r"[^A-Za-z0-9_]", "_", str(document.get("project", {}).get("name", ""))).lower()
+    )
     return Settings(
         root=root,
         package=package,

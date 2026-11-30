@@ -193,3 +193,24 @@ Git hooks (`harness/git-hooks/`, installed by `init.sh` through `core.hooksPath`
 - The dirty-tree exception compares HEAD and the set of uncommitted paths with the interrupted session's record. An edit the owner makes after the stop to a file that is already in that set is not detected and is continued by the next session.
 - The live view relies on the `stream-json` event format (`assistant` messages with `tool_use` blocks). If it changes, the live line degrades; the verify decision does not depend on it.
 - The harness assumes one owner and one loop at a time.
+
+## 13. Template updates
+
+The harness (everything outside the project state below) comes from a Copier template. `.copier-answers.yml` records the template source (`_src_path`) and version (`_commit`); never edit it by hand.
+
+Project state is created once by `copier copy` and never overwritten by `copier update`: `harness/approvals.json`, `harness/protected.lock`, `harness/questions.md`, `progress.md`, `feature_list.json`, `specs/` (except `README.md` and `_conventions.md`), `changes/NNNN-*`, `src/{{ package_name }}/`, `tests/acceptance/`, `tests/features/`, `evals/scenarios/`, `evals/fixtures/`, `evals/baseline.json`, `README.md`, `LICENSE`, `uv.lock`, logs and state.
+
+The owner updates the harness in a plain terminal, on a clean tree:
+
+```
+git switch -c harness/update-vX.Y.Z
+copier update --defaults --vcs-ref vX.Y.Z
+./init.sh
+HARNESS_ROLE=owner .venv/bin/python harness/adopt.py
+.venv/bin/python harness/check_all.py
+```
+
+- `copier update` merges the template's changes into the files the template owns (3-way merge). A harness file changed locally can conflict; Copier leaves conflict markers, and the owner resolves them before adopting.
+- `./init.sh` runs `uv lock`, which keeps the project's pins and adds what the template added to `pyproject.toml`.
+- `harness/adopt.py` (owner only) refuses while conflict markers or `*.rej` files remain or when project state differs from the lock, shows every protected file that changed, re-locks, records the version in the lock (`template`) and commits with the trailers `Harness-Lock: owner` and `Harness-Template: vX.Y.Z`. Until then `doctor.py` warns that the template is not adopted and `check_all.py` fails the integrity step.
+- After the first copy, `adopt.py` makes the initial adoption commit the same way.

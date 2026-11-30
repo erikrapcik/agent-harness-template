@@ -4,6 +4,17 @@ The ratchet log of the development harness: what was added or removed, and why. 
 
 Since 1.3.0 the harness is distributed as a Copier template; each version here is a template tag `vX.Y.Z`. Change numbers in entries up to 1.2.0 refer to the repository the harness was extracted from, not to this project's `changes/`.
 
+## 1.3.0 (template release, 2026-11-30)
+
+The harness becomes a Copier template, so every project that uses it pulls improvements with `copier update`.
+
+- Template variables: project name, package name, description, Python version, owner name. No product name is hard-coded in harness code: the package comes from `[tool.harness]` or `[project].name`, the Python version from `.python-version`.
+- Project state (gate record, lock, questions, progress, feature list, specs, changes, product source and tests, `uv.lock`) is created empty on copy and never overwritten on update.
+- `harness/adopt.py` (owner only): re-lock after a copy or update, refuse conflicts and changed project state, record the template version in the lock and in a `Harness-Template` trailer. `doctor.py` warns while an update is not adopted.
+- `init.sh` runs `uv lock` (the lock file belongs to the project) and checks the Python version from `.python-version`.
+- The copy catalogue rule of the architecture tests is configurable (`copy_letters`, off when empty) instead of fixed to one language; the private denylist moves to `~/.config/agent-harness/denylist.txt`; the IBAN pattern covers every country.
+- Section 13 of `docs/harness.md` describes template updates.
+
 ## 1.2.0 (change 0008-loop-resilience, 2026-11-29)
 
 Preparation for the long unattended run of change 0006.
@@ -12,9 +23,9 @@ Preparation for the long unattended run of change 0006.
 - Usage limits of the subscription: a session ended by the limit no longer counts as a failed attempt or a stall and never blocks a feature. The loop and `plan.py` wait for the reset (or back off 15, 30, 60 minutes) within `HARNESS_MAX_WAIT`, then continue the interrupted work in a fresh session; a dirty tree is accepted only after such a logged interruption.
 - Progress: streamed sessions (`stream-json`), a live line with the last agent action, a summary after each session, a silence warning, `harness/status.py --watch`, macOS notifications, one stream log per session, and `caffeinate -i` advice.
 
-## 1.1.0 (change 0007-prep-supervisor-v2, 2026-11-29)
+## 1.1.0 (change 0007-prep-product-v2, 2026-11-29)
 
-Preparation for Supervisor v2 (change 0006), found while drafting it.
+Preparation for the product's v2 (change 0006), found while drafting it.
 
 - `stop_check` judged files added since the lock as existing, so it blocked the planner's new proposed ADRs that `guard_edit` had allowed (Q-002), and it judged removed files as new, so a planner could delete an existing ADR unnoticed by the Stop hook. It now uses the same rule as `integrity.py`.
 - The planner prompt asked for a row in `docs/adr/README.md`, which the planner may not write (Q-001). The planner now lists index rows in the proposal and the owner adds them when accepting the ADRs.
@@ -22,9 +33,9 @@ Preparation for Supervisor v2 (change 0006), found while drafting it.
 - Architecture rules: no Slovak string literals outside the copy catalogue modules, and a module size limit (300 lines, exceptions only with an ADR). JSON Schema files are allowed in `schemas_dir`.
 - Eval check types for structured model output: `json_eq`, `json_list_has`, `json_list_len`, plus `max_sentences` and `no_dashes` (taken from the legacy scenarios used as reference).
 
-## 1.0.1 (change 0005-inputs-supervisor-v2, 2026-11-29)
+## 1.0.1 (change 0005-inputs-product-v2, 2026-11-29)
 
-- Input material for Supervisor v2 in `docs/inputs/` (the owner's requirements and the legacy coach specification as reference).
+- Input material for the product's v2 in `docs/inputs/` (the owner's requirements and a legacy specification as reference).
 - `ruff`, `pyright`, `pytest` and the long dash test skip `docs/inputs/`; the secret and personal data scan still covers it. The owner replaced two real names in the legacy material before the commit.
 - The pre-commit hook passes `--force-exclude` to ruff: files passed explicitly ignored the configured excludes, so the first commit of the input material was refused.
 

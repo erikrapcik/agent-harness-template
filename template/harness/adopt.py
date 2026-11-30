@@ -134,7 +134,9 @@ def plan(root: Path, cfg: common.Config) -> Plan:
     answers = read_answers(root)
     version = answers.get("_commit", "")
     version_file = root / "harness/VERSION"
-    harness_version = version_file.read_text(encoding="utf-8").strip() if version_file.exists() else ""
+    harness_version = (
+        version_file.read_text(encoding="utf-8").strip() if version_file.exists() else ""
+    )
     first = not has_head(root) or not integrity.read_lock(cfg)["files"]
     result = Plan(version, answers.get("_src_path", ""), harness_version, first)
     if not version:

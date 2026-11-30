@@ -76,9 +76,7 @@ def read_lines(path: Path) -> list[str]:
 
 def private_denylist() -> list[str]:
     explicit = os.environ.get("HARNESS_PRIVATE_DENYLIST")
-    path = (
-        Path(explicit) if explicit else Path.home() / ".config/agent-harness/denylist.txt"
-    )
+    path = Path(explicit) if explicit else Path.home() / ".config/agent-harness/denylist.txt"
     return [entry.lower() for entry in read_lines(path)]
 
 
