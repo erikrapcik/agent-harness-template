@@ -16,9 +16,7 @@ def with_answers(toy: ToyRepo, version: str = "v1.3.0") -> ToyRepo:
     return toy
 
 
-def adopt(
-    toy: ToyRepo, *args: str, role: str | None = "owner"
-) -> subprocess.CompletedProcess[str]:
+def adopt(toy: ToyRepo, *args: str, role: str | None = "owner") -> subprocess.CompletedProcess[str]:
     return run_script(toy.path, "adopt.py", "--yes", *args, role=role)
 
 
@@ -48,7 +46,9 @@ def test_adopt_locks_records_version_and_commits_with_trailers(toy: ToyRepo) -> 
 
 def test_adopt_refuses_conflict_markers(toy: ToyRepo) -> None:
     with_answers(toy)
-    toy.write("harness/extra.md", "<<<<<<< before updating\nold\n=======\nnew\n>>>>>>> after updating\n")
+    toy.write(
+        "harness/extra.md", "<<<<<<< before updating\nold\n=======\nnew\n>>>>>>> after updating\n"
+    )
     result = adopt(toy)
     assert result.returncode == 1
     assert "harness/extra.md: merge conflict markers" in result.stdout

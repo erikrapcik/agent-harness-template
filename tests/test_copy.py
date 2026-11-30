@@ -13,7 +13,7 @@ from conftest import ANSWERS, PACKAGE, TEMPLATE, generate
 
 # Names of the product the harness was extracted from; none may reach a generated project.
 FORBIDDEN = re.compile(r"(?i)supervisor|ai-supervisor-harness|telegram coach|erikrapcik")
-DASHES = ("—", "–")
+DASHES = (chr(0x2014), chr(0x2013))
 
 
 @pytest.fixture(scope="module")
