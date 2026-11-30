@@ -86,6 +86,8 @@ Semantic versions on the template tags, equal to `harness/VERSION`:
 - **Tests guard only what they cover.** Template CI proves that a fresh project and an updated v1.3.0 project are green. It does not prove that a project with heavy local harness edits updates cleanly.
 - **Trust.** `copier update` runs no template code (no `_tasks`); `adopt.py` runs from the updated project, so the owner reviews the diff before adopting, exactly like any other harness change. The `Harness-Lock` trailer is a convention checked by hooks and CI, not a signature (see `docs/harness.md`, honest limits).
 - **Scope.** The template covers Python products built with uv and Claude Code. Other languages, other agent runtimes, deployment and runtime operations of the product are not covered.
+- **Negative tests about the future are a written rule only.** The coding prompt forbids feature tests that assert something from a later feature does not exist yet, and the reviewer reports them as major, but no automated check enforces it. A test like that can still pass verification and be frozen until a reviewer catches it.
+- **The diff size cap is a blunt measure.** It counts changed lines, not complexity. Over the cap the loop asks to split the feature (a question to the owner); it never raises the cap on its own. A feature that is legitimately large needs the owner to split it or to change `max_diff_lines`.
 - **Private denylist.** `~/.config/agent-harness/denylist.txt` exists only on the owner's machine; CI sees only the committed generic patterns.
 
 ## Repository layout
@@ -96,6 +98,7 @@ template/                     what is rendered into a product repository
 tests/                        template tests (copy, generated project, update path)
 scripts/update-demo.sh        the update demo, end to end
 docs/update-demo.md           the update demo, step by step
+docs/backlog.md               candidates for the next template releases
 .github/workflows/template-ci.yml
 ```
 

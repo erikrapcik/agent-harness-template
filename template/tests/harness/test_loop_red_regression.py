@@ -66,3 +66,27 @@ def test_open_question_with_green_regression_does_not_stop(toy: ToyRepo, tmp_pat
     result = run_loop(toy, fake)
     assert "red_regression_with_open_question" not in result.stdout
     assert [c["role"] for c in fake.calls()] == ["coding"]
+
+
+def test_feature_over_the_diff_cap_gets_a_split_question_at_once(
+    toy_factory, tmp_path: Path
+) -> None:  # type: ignore[no-untyped-def]
+    """Harness 1.4.0: over the cap, the loop asks to split the feature; it never raises the cap."""
+    repo: ToyRepo = toy_factory(with_feature_test=False)
+    text = repo.read("pyproject.toml")
+    repo.write(
+        "pyproject.toml",
+        text.replace("[tool.harness.verify]\n", "[tool.harness.verify]\nmax_diff_lines = 20\n"),
+    )
+    repo.lock()
+    repo.commit("cap")
+    fake = Fake(tmp_path / "fake", [{"kind": "big", "lines": 40}])
+    result = run_loop(repo, fake)
+    assert "stopped because: blocked_by_questions" in result.stdout
+    assert len(fake.calls()) == 1  # no second attempt on the oversized feature
+    questions = repo.read("harness/questions.md")
+    assert "## Q-001: Split F001: over the diff size cap" in questions
+    assert "more than the cap of 20" in questions
+    feature_entry = repo.features()["features"][0]
+    assert feature_entry["status"] == "blocked" and feature_entry["blocked_by"] == "Q-001"
+    assert "max_diff_lines = 20" in repo.read("pyproject.toml")

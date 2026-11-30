@@ -31,6 +31,10 @@ an agent cannot repair the base while the owner's answer is pending, and every f
 would start from a broken state. A red regression without open questions is passed to the
 session, which must repair it first (INV-003).
 
+A session whose last verification failed at the diff size cap does not retry the feature:
+the loop writes a "split the feature" question and blocks the feature at once (unless the
+agent already asked). The cap is never raised automatically.
+
 Stops on: max sessions, optional cost budget, STALL_LIMIT sessions in a row without a newly
 passing feature, nothing buildable left (done, blocked or waiting), a dirty tree after a
 session, a usage limit beyond the wait budget, or Ctrl-C. Refuses to start on main, off a
@@ -217,18 +221,33 @@ def last_failure(root: Path, feature_id: str) -> str:
     return f"step '{last.get('step')}': " + " ".join(str(last.get("output", "")).split())[:600]
 
 
-def block_feature(root: Path, change_id: str, feature: dict[str, Any], attempts: int) -> str:
+def block_feature(
+    root: Path,
+    change_id: str,
+    feature: dict[str, Any],
+    attempts: int,
+    *,
+    title: str | None = None,
+    question: str | None = None,
+    options: Sequence[str] = (
+        "The spec or an acceptance test is wrong or ambiguous: fix it through the change.",
+        "The feature is too large: split it into smaller features.",
+        "Drop the feature.",
+    ),
+) -> str:
     qid = common.next_question_id(root)
+    title = title or f"{feature['id']} did not pass after {attempts} sessions"
+    question = question or (
+        f"{feature['id']} ({feature['title']}) failed verification in {attempts} consecutive "
+        f"sessions. Last failure: {last_failure(root, feature['id'])}"
+    )
+    listed = "".join(f"  {n}. {text}\n" for n, text in enumerate(options, 1))
     entry = (
-        f"\n## {qid}: {feature['id']} did not pass after {attempts} sessions\n"
+        f"\n## {qid}: {title}\n"
         f"- Status: open\n"
         f"- Asked: {common.today()} by loop, feature {feature['id']}, change {change_id}\n"
-        f"- Question: {feature['id']} ({feature['title']}) failed verification in {attempts} consecutive "
-        f"sessions. Last failure: {last_failure(root, feature['id'])}\n"
-        f"- Options considered:\n"
-        f"  1. The spec or an acceptance test is wrong or ambiguous: fix it through the change.\n"
-        f"  2. The feature is too large: split it into smaller features.\n"
-        f"  3. Drop the feature.\n"
+        f"- Question: {question}\n"
+        f"- Options considered:\n{listed}"
         f"- Owner answer:\n"
     )
     with (root / common.QUESTIONS).open("a", encoding="utf-8") as handle:
@@ -250,6 +269,39 @@ def block_feature(root: Path, change_id: str, feature: dict[str, Any], attempts:
         f"Harness-Role: loop\nHarness-Feature: {feature['id']}",
     )
     return qid
+
+
+def diff_cap_failure(root: Path, feature_id: str, since: str) -> str | None:
+    """The diff size failure of this feature's last verification since `since`, or None."""
+    records = [
+        r
+        for r in common.read_jsonl(root / "harness/logs/verify.jsonl")
+        if r.get("feature") == feature_id and str(r.get("time", "")) >= since
+    ]
+    if records and not records[-1].get("ok") and records[-1].get("step") == "diff size":
+        return " ".join(str(records[-1].get("output", "")).split())[:400]
+    return None
+
+
+def block_for_split(root: Path, change_id: str, feature: dict[str, Any], detail: str) -> str | None:
+    """Harness 1.4.0: a feature over the diff size cap gets a "split the feature" question at
+    once, unless an open question already names it. The cap is never raised automatically."""
+    if any(feature["id"] in q.features for q in common.open_questions(root)):
+        return None
+    return block_feature(
+        root,
+        change_id,
+        feature,
+        1,
+        title=f"Split {feature['id']}: over the diff size cap",
+        question=(
+            f"{feature['id']} ({feature['title']}) is larger than one reviewable step: {detail}"
+        ),
+        options=(
+            "Split the feature into smaller features through the change (planner), each under the cap.",
+            "Drop parts of the feature that are not needed.",
+        ),
+    )
 
 
 RED_NOTE = (
@@ -535,6 +587,12 @@ def run_loop(root: Path, cfg: common.Config, limits: Limits, dry_run: bool) -> S
         else:
             attempts[feature["id"]] = attempt
             stall += 1
+            oversized = diff_cap_failure(root, feature["id"], start) if clean else None
+            if oversized is not None:
+                qid = block_for_split(root, change_id, feature, oversized)
+                if qid is not None:
+                    summary.blocked.append(f"{feature['id']} ({qid}, split)")
+                attempts.pop(feature["id"], None)
         write_attempts(root, attempts)
         print(
             f"    {feature['id']} {'passed' if passed else 'not passing'}; turns {result.turns}; "

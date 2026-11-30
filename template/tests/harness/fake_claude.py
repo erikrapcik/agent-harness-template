@@ -18,6 +18,8 @@ Actions (key "kind"):
   pass_then_limit  like pass, then end with the limit message (verify already passed)
   agent_says_limit  the agent itself writes limit wording, then the session fails (error)
   no_result  stream events but no result event, exit 0
+  big       like pass, but also add `lines` (default 50) lines of product code, so the
+            feature can exceed the diff size cap (harness 1.4.0)
   max_turns  end with subtype error_max_turns (harness 1.4.0); key dirty (true: leave a
             modified tracked file behind first)
 Optional keys: cost (float), turns (int).
@@ -121,9 +123,14 @@ def main() -> int:
     match = re.search(r"Your feature for this session: (F\d+)", prompt)
     feature = match.group(1) if match else ""
     kind = action["kind"]
-    if kind in ("pass", "fail", "pass_then_limit") and feature:
+    if kind in ("pass", "fail", "pass_then_limit", "big") and feature:
         tool("Write", file_path=f"tests/features/test_{feature}_fake.py")
         write_test(feature, kind != "fail")
+        if kind == "big":
+            lines = int(action.get("lines", 50))
+            Path(f"src/big_{feature.lower()}.py").write_text(
+                "".join(f"X{i} = {i}\n" for i in range(lines)), encoding="utf-8"
+            )
         tool("Bash", command=f".venv/bin/python harness/verify_feature.py {feature}")
         commit(f"{feature}: fake implementation", feature, role)
         subprocess.run(
