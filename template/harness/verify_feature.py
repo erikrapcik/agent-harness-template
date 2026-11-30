@@ -12,10 +12,11 @@ Verifying <ID> requires a clean working tree: commit the implementation first
 (`git commit -m "<ID>: <title>"`). Steps, stopping at the first failure:
 integrity check, diff size of the feature (its `<ID>:` commits on the change branch, at most
 `max_diff_lines`; a larger feature must be split), secret scan, security scan (bandit, blocking
-at `security_severity`), static checks from [tool.harness.verify] (ruff, pyright,
-import-linter), architecture tests, the feature's own tests (tests/features/test_<ID>_*.py), its acceptance
-tests, its eval scenarios in offline mode, and the regression set (tests and acceptance tests
-of every other done feature).
+at `security_severity`), static checks from [tool.harness.verify] (ruff, pyright, the layer
+contracts from config/architecture.toml), architecture tests, the feature's own tests
+(tests/features/test_<ID>_*.py), its acceptance tests, its eval scenarios in offline mode
+(only with declared LLM use), and the regression set (tests and acceptance tests of every
+other done feature).
 
 On success the script writes `passes`, `status: done`, `verified_at` and `verified_commit`
 (the implementation commit), freezes the feature's tests in the integrity lock, and commits
@@ -38,6 +39,7 @@ from typing import Any
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
+import architecture
 import common
 import integrity
 
@@ -290,8 +292,15 @@ def verification_steps(
     if feature["evals"]:
         runner = root / "evals/run_evals.py"
         python = str(cfg.get("python"))
+        llm = architecture.load_or_empty(root)[0].llm
 
         def evals_step() -> StepResult:
+            if not llm:
+                return StepResult(
+                    "evals (offline)",
+                    False,
+                    f"the feature lists evals, but {architecture.PATH} declares no LLM use",
+                )
             if not runner.exists():
                 return StepResult("evals (offline)", False, "evals/run_evals.py does not exist")
             cmd = [

@@ -19,6 +19,7 @@ from typing import Any
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
+import architecture
 import common
 
 
@@ -53,6 +54,24 @@ def invariants(root: Path) -> list[str]:
     return rows
 
 
+def architecture_lines(root: Path) -> list[str]:
+    decl, problems = architecture.load_or_empty(root)
+    if problems:
+        return [f"INVALID {architecture.PATH}: {p}" for p in problems]
+    lines = decl.summary()
+    if decl.empty:
+        lines.append(
+            "no layers are declared yet: do not add a package to the product; if your feature "
+            "needs one, write a question"
+        )
+    else:
+        lines.append(
+            "a package that is not declared fails the architecture tests; never add one, "
+            "write a question instead"
+        )
+    return lines
+
+
 def build_pack(root: Path, feature_id: str) -> dict[str, Any]:
     document = common.load_features(root)
     feature = common.features_by_id(document).get(feature_id)
@@ -79,6 +98,7 @@ def build_pack(root: Path, feature_id: str) -> dict[str, Any]:
         "missing_requirements": missing,
         "interfaces": {area: index.interfaces.get(area, []) for area in areas},
         "adrs": linked_adrs(root, adr_numbers),
+        "architecture": architecture_lines(root),
         "invariants": invariants(root),
         "acceptance_tests": feature["acceptance_tests"],
         "progress": progress,
@@ -113,6 +133,8 @@ def render(pack: dict[str, Any]) -> str:
         out += [f"### {adr['title']} ({adr['status']})", adr["decision"], ""]
     if not pack["adrs"]:
         out.append("(none)")
+    out += ["", f"## Architecture ({architecture.PATH})"]
+    out += [f"- {line}" for line in pack["architecture"]]
     out += ["", "## Invariants", *(f"- {row}" for row in pack["invariants"])]
     out += ["", "## Recent progress mentioning this feature"]
     out += pack["progress"] or ["(none)"]

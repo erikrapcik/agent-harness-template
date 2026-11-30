@@ -8,6 +8,9 @@ front matter `name`, `version` (semver X.Y.Z), `inputs` and `output_schema`. Com
 the merge base with main: a changed body without a higher version fails, a lower version
 fails. A changed prompt without an eval run noted in the current change's review.md warns.
 
+INV-013 is active only once config/architecture.toml declares LLM use; before that the script
+reports "not active" and exits 0 (check_all does not register it at all).
+
 Exit codes: 0 ok (warnings allowed), 1 a check failed, 2 usage error.
 """
 
@@ -22,6 +25,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
+import architecture
 import common
 
 SEMVER = re.compile(r"^(\d+)\.(\d+)\.(\d+)$")
@@ -115,11 +119,21 @@ def main(argv: Sequence[str] | None = None) -> int:
     parser.add_argument("--json", action="store_true")
     args = parser.parse_args(argv)
     root = common.find_root()
+    if not architecture.load_or_empty(root)[0].llm:
+        message = f"INV-013 not active: {architecture.PATH} declares no LLM use"
+        if args.json:
+            common.emit_json(
+                {"ok": True, "active": False, "errors": [], "warnings": [], "changed": []}
+            )
+        else:
+            print(f"prompt versions: {message}")
+        return common.EXIT_OK
     report = check(root, common.load_config(root))
     if args.json:
         common.emit_json(
             {
                 "ok": not report.errors,
+                "active": True,
                 "errors": report.errors,
                 "warnings": report.warnings,
                 "changed": report.changed,

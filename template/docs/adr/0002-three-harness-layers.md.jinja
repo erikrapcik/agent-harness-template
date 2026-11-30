@@ -14,7 +14,7 @@ We will keep three layers separate in code and documentation:
 
 1. **Inner harness**: Claude Code itself (tool loop, context, permissions, hooks API). We configure it through `.claude/` and CLI flags; we do not build it.
 2. **Development harness**: everything in this repository that makes unattended, multi-session development reliable: sources of truth (`specs/`, `changes/`, `feature_list.json`, `INVARIANTS.md`, `docs/adr/`), roles and permissions, enforcement (hooks, integrity lock, verify script, CI), session loops and prompts, progress memory, and evaluation tooling. It lives in `harness/`, `.claude/`, `evals/` and `tests/harness/`, and never imports product code except through configured entry points.
-3. **Operational harness**: product code that wraps every LLM call at runtime (versioned prompts, ModelRunner port, structured output validation, budgets, guards, run log). It lives in `src/{{ package_name }}/agent/` and is specified by product changes. The development harness only reserves its place and the checks that enforce its conventions (INV-009, INV-010, INV-013).
+3. **Operational harness**: product code that wraps every LLM call at runtime (versioned prompts, ModelRunner port, structured output validation, budgets, guards, run log). It exists only in a product that declares LLM use in `config/architecture.toml`, lives in the layer that declaration assigns it to, and is specified by product changes. The development harness only provides the checks that enforce its conventions (INV-009, INV-010, INV-013), active once LLM use is declared.
 
 ## Consequences
 

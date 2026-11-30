@@ -25,7 +25,7 @@ _STEPS: tuple[tuple[str, str], ...] = (
     (r"verify_feature\.py", "verifying"),
     (r"\bgit commit\b", "committing"),
     (r"\bpytest\b", "testing"),
-    (r"\b(ruff|pyright|lint-imports|check_all\.py)\b", "checking"),
+    (r"\b(ruff|pyright|lint-imports|layers\.py|check_all\.py)\b", "checking"),
     (r"^\s*(cat|ls|head|tail|grep|find|wc|git (status|diff|log|show|branch))\b", "reading"),
 )
 

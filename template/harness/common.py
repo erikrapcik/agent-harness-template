@@ -102,7 +102,8 @@ DEFAULT_CONFIG: dict[str, Any] = {
             {"name": "ruff check", "cmd": ["uv", "run", "ruff", "check", "."]},
             {"name": "ruff format", "cmd": ["uv", "run", "ruff", "format", "--check", "."]},
             {"name": "pyright", "cmd": ["uv", "run", "pyright"]},
-            {"name": "import-linter", "cmd": ["uv", "run", "lint-imports"]},
+            # Harness 2.0.0: contracts derived from config/architecture.toml (INV-007).
+            {"name": "layers", "cmd": ["uv", "run", "python", "harness/checks/layers.py"]},
         ],
     },
 }
@@ -287,7 +288,8 @@ PERMISSION_MATRIX: tuple[Rule, ...] = (
         ("config/**",),
         {"owner": W, "planner": WB, "initializer": R, "coding": R, "reviewer": R},
         "INV-001",
-        "Behavior configuration (tone, copy, schedule, escalation) is owner-approved. " + _ASK,
+        "Behavior and architecture configuration (`config/`, including "
+        "`config/architecture.toml`) is owner-approved. " + _ASK,
     ),
     Rule(
         "`deploy/**`",

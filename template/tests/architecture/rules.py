@@ -3,7 +3,9 @@
 Every rule takes the repository root and returns a list of violations
 ("<path>:<line>: <message> (<invariant>)"). tests/architecture/ applies them to this
 repository; tests/harness/test_architecture_rules.py proves each one fails on a planted
-violation (H21). Package names and paths come from [tool.harness] in pyproject.toml.
+violation (H21). The product's shape (layers, adapters, pure layers, test-facing package, LLM
+use) comes from config/architecture.toml through harness/architecture.py; package names,
+paths and rule parameters come from [tool.harness] in pyproject.toml.
 """
 
 from __future__ import annotations
@@ -15,6 +17,23 @@ import tomllib
 from collections.abc import Iterator
 from dataclasses import dataclass
 from pathlib import Path
+from typing import Any
+
+
+def _architecture() -> Any:
+    """harness/architecture.py, the single reader of config/architecture.toml (loaded by path,
+    so the folder tests/architecture/ can never shadow it)."""
+    import importlib.util
+
+    name = "harness_architecture"
+    if name not in sys.modules:
+        path = Path(__file__).resolve().parents[2] / "harness/architecture.py"
+        spec = importlib.util.spec_from_file_location(name, path)
+        assert spec is not None and spec.loader is not None
+        module = importlib.util.module_from_spec(spec)
+        sys.modules[name] = module
+        spec.loader.exec_module(module)
+    return sys.modules[name]
 
 
 @dataclass(frozen=True)
@@ -24,9 +43,11 @@ class Settings:
     src_dir: Path
     clock_modules: tuple[str, ...]
     random_modules: tuple[str, ...]
-    adapter_package: str
+    adapter_package: str | None
     prompts_dir: Path
     llm_packages: tuple[str, ...]
+    declaration: Any = None
+    declaration_problems: tuple[str, ...] = ()
     copy_modules: tuple[str, ...] = ()
     copy_letters: str = ""
     max_module_lines: int = 300
@@ -43,13 +64,17 @@ def load_settings(root: Path) -> Settings:
         harness.get("package")
         or re.sub(r"[^A-Za-z0-9_]", "_", str(document.get("project", {}).get("name", ""))).lower()
     )
+    decl, problems = _architecture().load_or_empty(root)
+    adapters = f"{package}.{decl.adapters}" if decl.adapters else None
     return Settings(
         root=root,
         package=package,
         src_dir=root / harness.get("src_dir", f"src/{package}"),
-        clock_modules=tuple(arch.get("clock_modules", [f"{package}.infra.clock"])),
-        random_modules=tuple(arch.get("random_modules", [f"{package}.infra.random_source"])),
-        adapter_package=arch.get("adapter_package", f"{package}.infra"),
+        clock_modules=tuple(arch.get("clock_modules", [f"{adapters}.clock"] if adapters else [])),
+        random_modules=tuple(
+            arch.get("random_modules", [f"{adapters}.random_source"] if adapters else [])
+        ),
+        adapter_package=adapters,
         prompts_dir=root / arch.get("prompts_dir", f"src/{package}/agent/prompts"),
         llm_packages=tuple(arch.get("llm_packages", ["anthropic", "openai"])),
         copy_modules=tuple(arch.get("copy_modules", [])),
@@ -57,6 +82,8 @@ def load_settings(root: Path) -> Settings:
         max_module_lines=int(arch.get("max_module_lines", 300)),
         module_size_exceptions=tuple(sorted(arch.get("module_size_exceptions", {}).items())),
         schemas_dir=root / arch.get("schemas_dir", f"src/{package}/schemas"),
+        declaration=decl,
+        declaration_problems=tuple(problems),
     )
 
 
@@ -190,62 +217,101 @@ IO_MODULES = {
 }
 
 
-def io_only_in_adapters(root: Path) -> list[str]:
-    """INV-007, INV-012: processes and network only in the adapter package."""
+def declaration_is_valid(root: Path) -> list[str]:
+    """INV-007: config/architecture.toml exists and is a valid declaration."""
     settings = load_settings(root)
+    return [
+        f"{_architecture().PATH}: {problem} (INV-007)" for problem in settings.declaration_problems
+    ]
+
+
+def every_package_is_declared(root: Path) -> list[str]:
+    """INV-007: every package and module in src/<package>/ is declared in config/architecture.toml.
+
+    import-linter checks only the packages its contracts name; an undeclared package would
+    escape every contract. An empty declaration with an empty package passes, so the first
+    change that adds a package must declare the architecture.
+    """
+    settings = load_settings(root)
+    rel = settings.src_dir.relative_to(root).as_posix()
+    return _architecture().undeclared(root, rel, settings.declaration)
+
+
+def io_only_in_adapters(root: Path) -> list[str]:
+    """INV-007, INV-012: processes and network only in the declared adapter package."""
+    settings = load_settings(root)
+    where_ok = settings.adapter_package or "an adapter package (none declared)"
     violations: list[str] = []
     for path, module, tree in source_files(settings):
-        if in_package(module, settings.adapter_package):
+        if settings.adapter_package and in_package(module, settings.adapter_package):
             continue
         for line, imported, _ in imports(tree):
             if imported in IO_MODULES or imported.split(".")[0] in IO_MODULES:
                 violations.append(
-                    f"{where(settings, path, line)}: imports {imported} outside {settings.adapter_package} (INV-007)"
+                    f"{where(settings, path, line)}: imports {imported} outside {where_ok} (INV-007)"
                 )
     return violations
 
 
 def llm_sdks_only_in_adapters(root: Path) -> list[str]:
-    """INV-009: LLM SDKs only in adapters; everything else uses the ModelRunner port."""
+    """INV-009: LLM SDKs only in adapters; everything else uses the ModelRunner port.
+
+    Without declared LLM use (INV-009 not active) any LLM SDK import fails: the architecture
+    declaration has to say that the product uses an LLM before it does.
+    """
     settings = load_settings(root)
+    llm = bool(settings.declaration.llm)
     violations: list[str] = []
     for path, module, tree in source_files(settings):
-        if in_package(module, settings.adapter_package):
+        if llm and settings.adapter_package and in_package(module, settings.adapter_package):
             continue
         for line, imported, _ in imports(tree):
-            if any(in_package(imported, sdk) for sdk in settings.llm_packages):
+            if not any(in_package(imported, sdk) for sdk in settings.llm_packages):
+                continue
+            if llm:
+                message = f"imports LLM SDK {imported}; use the ModelRunner port (INV-009)"
+            else:
+                message = (
+                    f"imports LLM SDK {imported}, but {_architecture().PATH} declares no LLM use "
+                    "([llm] enabled = true activates INV-009, 010, 013) (INV-007)"
+                )
+            violations.append(f"{where(settings, path, line)}: {message}")
+    return violations
+
+
+def pure_layers_are_stdlib_only(root: Path) -> list[str]:
+    """INV-007: the declared pure layers import only the standard library and themselves."""
+    settings = load_settings(root)
+    violations: list[str] = []
+    for name in settings.declaration.pure:
+        layer = f"{settings.package}.{name}"
+        for path, module, tree in source_files(settings):
+            if not in_package(module, layer):
+                continue
+            for line, imported, _ in imports(tree):
+                top = imported.split(".")[0]
+                if (
+                    in_package(imported, layer)
+                    or top in sys.stdlib_module_names
+                    or top == "__future__"
+                ):
+                    continue
                 violations.append(
-                    f"{where(settings, path, line)}: imports LLM SDK {imported}; use the ModelRunner port (INV-009)"
+                    f"{where(settings, path, line)}: pure layer {name} imports {imported} (INV-007)"
                 )
     return violations
 
 
-def domain_is_stdlib_only(root: Path) -> list[str]:
-    """INV-007: the domain layer imports only the standard library and itself."""
+def package_contents(root: Path) -> list[str]:
+    """Package contents: Python code, `py.typed`, JSON Schemas in `schemas_dir` and, once LLM
+    use is declared, prompt files in `prompts_dir`. Nothing else lives in the package."""
     settings = load_settings(root)
-    domain = f"{settings.package}.domain"
-    violations: list[str] = []
-    for path, module, tree in source_files(settings):
-        if not in_package(module, domain):
-            continue
-        for line, imported, _ in imports(tree):
-            top = imported.split(".")[0]
-            if (
-                in_package(imported, domain)
-                or top in sys.stdlib_module_names
-                or top == "__future__"
-            ):
-                continue
-            violations.append(f"{where(settings, path, line)}: domain imports {imported} (INV-007)")
-    return violations
-
-
-def prompts_only_in_prompts_dir(root: Path) -> list[str]:
-    """INV-013: prompt files live only in the prompts directory and carry versioned front matter.
-
-    The only other non-code files allowed in the package are JSON Schemas in `schemas_dir`.
-    """
-    settings = load_settings(root)
+    llm = bool(settings.declaration.llm)
+    allowed = "JSON Schemas in " + (
+        settings.schemas_dir.relative_to(root).as_posix() if settings.schemas_dir else "-"
+    )
+    if llm:
+        allowed += f" and prompts in {settings.prompts_dir.relative_to(root).as_posix()}"
     violations: list[str] = []
     for path in repository_files(settings.root, settings.src_dir):
         if (
@@ -260,18 +326,38 @@ def prompts_only_in_prompts_dir(root: Path) -> list[str]:
             and settings.schemas_dir in path.parents
         ):
             continue
+        if llm and settings.prompts_dir in path.parents:
+            continue
+        violations.append(
+            f"{where(settings, path, 1)}: non-code file; only {allowed} (package contents)"
+        )
+    return violations
+
+
+def prompts_have_versioned_front_matter(root: Path) -> list[str]:
+    """INV-013 (active once LLM use is declared): every prompt file carries versioned front
+    matter. Without declared LLM use there are no prompts (package_contents rejects them)."""
+    settings = load_settings(root)
+    violations: list[str] = []
+    if not settings.declaration.llm:
+        return violations
+    for path in repository_files(settings.root, settings.src_dir):
         if settings.prompts_dir not in path.parents:
-            violations.append(
-                f"{where(settings, path, 1)}: non-code file outside {settings.prompts_dir.relative_to(root)} (INV-013)"
-            )
-        elif path.suffix == ".md":
-            head = path.read_text(encoding="utf-8").split("---")
-            front = head[1] if len(head) >= 3 else ""
-            for key in ("name", "version", "inputs", "output_schema"):
-                if not re.search(rf"(?m)^{key}:", front):
-                    violations.append(
-                        f"{where(settings, path, 1)}: prompt front matter lacks '{key}' (INV-013)"
-                    )
+            continue
+        if path.suffix != ".md":
+            if path.name != ".gitkeep":
+                violations.append(
+                    f"{where(settings, path, 1)}: only Markdown prompts belong in "
+                    f"{settings.prompts_dir.relative_to(root).as_posix()} (INV-013)"
+                )
+            continue
+        head = path.read_text(encoding="utf-8").split("---")
+        front = head[1] if len(head) >= 3 else ""
+        for key in ("name", "version", "inputs", "output_schema"):
+            if not re.search(rf"(?m)^{key}:", front):
+                violations.append(
+                    f"{where(settings, path, 1)}: prompt front matter lacks '{key}' (INV-013)"
+                )
     return violations
 
 

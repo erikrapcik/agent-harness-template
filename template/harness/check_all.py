@@ -5,10 +5,12 @@ Usage:
 
 Runs every step (it does not stop at the first failure, so one run shows all problems) and
 exits 1 if any step failed. Steps:
-  ruff, format, pyright, imports, pytest, integrity, trace, change, prompts, secrets,
-  security, lock, docs, evals
-`change` runs only on a change branch; `evals` runs the offline eval runner once
-evals/run_evals.py exists. Tools are taken from the interpreter's environment (.venv).
+  ruff, format, pyright, imports, pytest, integrity, trace, change, secrets, security, lock,
+  docs, and once config/architecture.toml declares LLM use: prompts, evals
+`imports` runs the layer contracts derived from config/architecture.toml
+(checks/layers.py). `change` runs only on a change branch. Without declared LLM use the steps
+`prompts` and `evals` do not exist (INV-009, INV-010 and INV-013 are not active), so they are
+neither run nor listed. Tools are taken from the interpreter's environment (.venv).
 """
 
 from __future__ import annotations
@@ -23,6 +25,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
+import architecture
 import common
 
 HARNESS = Path(__file__).resolve().parent
@@ -61,22 +64,30 @@ def evals_step(root: Path) -> tuple[str, str]:
     return command(PY, str(runner), "--offline")(root)
 
 
-STEPS: dict[str, Callable[[Path], tuple[str, str]]] = {
+CORE_STEPS: dict[str, Callable[[Path], tuple[str, str]]] = {
     "ruff": command(str(TOOLS / "ruff"), "check", "."),
     "format": command(str(TOOLS / "ruff"), "format", "--check", "."),
     "pyright": command(str(TOOLS / "pyright")),
-    "imports": command(str(TOOLS / "lint-imports")),
+    "imports": command(PY, str(HARNESS / "checks/layers.py")),
     "pytest": command(PY, "-m", "pytest", "-q", "-p", "no:cacheprovider"),
     "integrity": command(PY, str(HARNESS / "integrity.py"), "check", "--lifecycle"),
     "trace": command(PY, str(HARNESS / "trace.py"), "--strict"),
     "change": change_step,
-    "prompts": command(PY, str(HARNESS / "checks/prompt_versions.py")),
     "secrets": command(PY, str(HARNESS / "checks/secret_scan.py")),
     "security": command(PY, str(HARNESS / "checks/security_scan.py")),
     "lock": command(PY, str(HARNESS / "checks/lock_trailers.py")),
     "docs": command(PY, str(HARNESS / "gen_docs.py"), "--check"),
+}
+LLM_STEPS: dict[str, Callable[[Path], tuple[str, str]]] = {
+    "prompts": command(PY, str(HARNESS / "checks/prompt_versions.py")),
     "evals": evals_step,
 }
+
+
+def steps_for(root: Path) -> dict[str, Callable[[Path], tuple[str, str]]]:
+    """The steps of this repository: the LLM steps exist only with declared LLM use."""
+    decl, _ = architecture.load_or_empty(root)
+    return {**CORE_STEPS, **LLM_STEPS} if decl.llm else dict(CORE_STEPS)
 
 
 def main(argv: Sequence[str] | None = None) -> int:
@@ -85,20 +96,26 @@ def main(argv: Sequence[str] | None = None) -> int:
     parser.add_argument("--list", action="store_true", help="list the steps and exit")
     parser.add_argument("--json", action="store_true")
     args = parser.parse_args(argv)
+    root = common.find_root()
+    steps = steps_for(root)
     if args.list:
-        print("\n".join(STEPS))
+        print("\n".join(steps))
         return common.EXIT_OK
-    names = [s.strip() for s in args.steps.split(",")] if args.steps else list(STEPS)
-    unknown = [n for n in names if n not in STEPS]
+    names = [s.strip() for s in args.steps.split(",")] if args.steps else list(steps)
+    inactive = [n for n in names if n in LLM_STEPS and n not in steps]
+    if inactive:
+        raise common.UsageError(
+            f"step(s) {', '.join(inactive)} not active: {architecture.PATH} declares no LLM use"
+        )
+    unknown = [n for n in names if n not in steps]
     if unknown:
         raise common.UsageError(f"unknown step(s): {', '.join(unknown)}")
-    root = common.find_root()
     results: list[Result] = []
     for name in names:
         start = time.monotonic()
         if not args.json:
             print(f"--> {name}", flush=True)
-        status, output = STEPS[name](root)
+        status, output = steps[name](root)
         results.append(Result(name, status, round(time.monotonic() - start, 1), output))
         if status == "failed" and not args.json:
             print("\n".join(output.splitlines()[-40:]))

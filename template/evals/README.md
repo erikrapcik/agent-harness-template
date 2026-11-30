@@ -1,6 +1,6 @@
 # Evals
 
-Evaluation of LLM behavior (ADR 0008). Unit and acceptance tests prove the wiring with a scripted model; evals measure how the real prompts behave, repeatedly, so a prompt or model change has a measurable before and after.
+Evaluation of LLM behavior (ADR 0008). Active once `config/architecture.toml` declares LLM use (`[llm] enabled = true`): only then do `check_all.py` and `verify_feature.py` run the evals steps, and a feature may list eval scenarios. The files ship with every project, so a later change can turn LLM use on without a template update. Unit and acceptance tests prove the wiring with a scripted model; evals measure how the real prompts behave, repeatedly, so a prompt or model change has a measurable before and after.
 
 ## Layout
 

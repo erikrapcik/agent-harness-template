@@ -6,6 +6,7 @@ import json
 import re
 import subprocess
 import sys
+import tomllib
 from pathlib import Path
 
 import pytest
@@ -34,7 +35,6 @@ def text_files(root: Path) -> list[Path]:
 
 
 def test_variables_are_rendered(project: Path) -> None:
-    assert (project / "src" / PACKAGE / "app/cli.py").is_file()
     pyproject = (project / "pyproject.toml").read_text(encoding="utf-8")
     assert f'name = "{PACKAGE}"' in pyproject
     assert f'package = "{PACKAGE}"' in pyproject
@@ -84,6 +84,92 @@ def test_project_state_starts_empty(project: Path) -> None:
     assert not (project / "uv.lock").exists(), "uv.lock belongs to the project (init.sh)"
     for folder in ("harness/logs", "harness/state", "evals/results", "evals/scenarios"):
         assert [p.name for p in (project / folder).iterdir()] == [".gitkeep"], folder
+
+
+def test_product_shape_is_not_decided_by_the_template(project: Path) -> None:
+    files = sorted(p.relative_to(project / "src").as_posix() for p in (project / "src").rglob("*"))
+    assert files == [
+        PACKAGE,
+        f"{PACKAGE}/__init__.py",
+        f"{PACKAGE}/py.typed",
+        f"{PACKAGE}/testing",
+        f"{PACKAGE}/testing/__init__.py",
+    ]
+    declaration = tomllib.loads((project / "config/architecture.toml").read_text(encoding="utf-8"))
+    assert declaration == {
+        "layers": {"order": [], "adapters": "", "pure": [], "testing": "testing"},
+        "llm": {"enabled": False},
+    }
+    pyproject = tomllib.loads((project / "pyproject.toml").read_text(encoding="utf-8"))
+    assert "scripts" not in pyproject["project"]
+    assert "importlinter" not in pyproject["tool"]
+    for name in ("scheduler", "usecases", "infra"):
+        assert name not in (project / "pyproject.toml").read_text(encoding="utf-8"), name
+    # The LLM tooling ships with every project, inactive until LLM use is declared.
+    assert (project / "evals/run_evals.py").is_file()
+    assert (project / "harness/checks/prompt_versions.py").is_file()
+    invariants = (project / "INVARIANTS.md").read_text(encoding="utf-8")
+    for inv in ("INV-009", "INV-010", "INV-013"):
+        row = next(line for line in invariants.splitlines() if line.startswith(f"| {inv} |"))
+        assert "Not active until `config/architecture.toml` declares LLM use" in row, inv
+
+
+def render_v14_contracts(package: str) -> list[dict[str, object]]:
+    """The import-linter contracts that template v1.4.0 rendered into pyproject.toml."""
+    import jinja2
+
+    source = subprocess.run(
+        ["git", "show", "v1.4.0:template/pyproject.toml.jinja"],
+        cwd=TEMPLATE,
+        capture_output=True,
+        text=True,
+        check=True,
+    ).stdout
+    rendered = jinja2.Template(source).render(
+        package_name=package, description="x", python_version="3.12"
+    )
+    return tomllib.loads(rendered)["tool"]["importlinter"]["contracts"]
+
+
+def test_layered_declaration_gives_exactly_the_v1_4_contracts() -> None:
+    from shapes import LAYERED, architecture_module
+
+    arch = architecture_module()
+    derived = arch.contracts(arch.parse(LAYERED), PACKAGE)
+    assert derived == render_v14_contracts(PACKAGE)
+    assert len(derived) == 4
+
+
+def test_every_src_path_an_older_version_rendered_is_excluded() -> None:
+    """`copier update` deletes files the new version no longer renders; _exclude prevents it."""
+    import fnmatch
+
+    import yaml
+
+    config = yaml.safe_load((TEMPLATE / "copier.yml").read_text(encoding="utf-8"))
+    excluded: list[str] = config["_exclude"]
+    head = {
+        path.relative_to(TEMPLATE / "template").as_posix().removesuffix(".jinja")
+        for path in (TEMPLATE / "template/src").rglob("*")
+        if path.is_file()
+    }
+    for tag in ("v1.3.0", "v1.4.0"):
+        listed = subprocess.run(
+            ["git", "ls-tree", "-r", "--name-only", tag, "template/src"],
+            cwd=TEMPLATE,
+            capture_output=True,
+            text=True,
+            check=True,
+        ).stdout.splitlines()
+        for name in listed:
+            rel = name.removeprefix("template/").removesuffix(".jinja")
+            if rel in head:
+                continue
+            covered = any(
+                fnmatch.fnmatch(rel, pattern) or rel.startswith(pattern.rstrip("/") + "/")
+                for pattern in excluded
+            )
+            assert covered, f"{tag} rendered {rel}; add it to _exclude in copier.yml"
 
 
 def test_answers_file_records_the_template_version(project: Path) -> None:

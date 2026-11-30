@@ -2,9 +2,9 @@
 
 Candidates for future template releases. An entry here is an idea, not a commitment; it is built as a template change with tests, a changelog entry and a version bump, and released as a tag.
 
-## v1.5.0 candidate: whole-change review at close
+## Candidate: whole-change review at close
 
-Status: idea (owner decision 2026-11-30, at the v1.4.0 gate). Not implemented.
+Status: idea (owner decision 2026-11-30, at the v1.4.0 gate). Not implemented; not part of v2.0.0, which made the product's shape project configuration.
 
 `harness/change.py close` runs the `reviewer` subagent over the diff of the whole change (merge base with `main` to the change branch tip), in addition to the per-gate reviews.
 

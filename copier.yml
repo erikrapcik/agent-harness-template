@@ -6,6 +6,29 @@ _subdirectory: template
 _templates_suffix: .jinja
 _answers_file: .copier-answers.yml
 
+# Copier's default exclusions, plus every product path an earlier template version rendered and
+# this one no longer does. `copier update` deletes a file the old version rendered and the new
+# one does not, even inside `_skip_if_exists` and even when the project changed it; excluding
+# the path keeps the project's file. Rule: when the template stops rendering a path under
+# src/, the path is added here.
+_exclude:
+  - copier.yml
+  - copier.yaml
+  - "~*"
+  - "*.py[co]"
+  - __pycache__
+  - .git
+  - .DS_Store
+  - .svn
+  # Product skeleton up to v1.4.0 (harness 2.0.0 ships only the package and `testing`).
+  - "src/{{ package_name }}/agent"
+  - "src/{{ package_name }}/app"
+  - "src/{{ package_name }}/domain"
+  - "src/{{ package_name }}/infra"
+  - "src/{{ package_name }}/scheduler"
+  - "src/{{ package_name }}/usecases"
+  - "src/{{ package_name }}/testing/cli.py"
+
 # Project state: created on copy, never overwritten by `copier update`.
 # Everything else in template/ is owned by the template and updated through a 3-way merge.
 _skip_if_exists:
@@ -16,6 +39,7 @@ _skip_if_exists:
   - harness/approvals.json
   - harness/protected.lock
   - harness/questions.md
+  - config/architecture.toml
   - specs/_retired.md
   - evals/baseline.json
   - evals/scenarios/**
@@ -36,6 +60,9 @@ _message_after_copy: |
 
 _message_after_update: |
   Template updated. Review the merge, then (docs/harness.md, section 13):
+    Updating from 1.4.x or earlier: declare the product's existing layers in
+    config/architecture.toml ([layers] order, adapters, pure; [llm] enabled = true if the
+    product calls an LLM). adopt.py lists the packages that are not declared yet.
     ./init.sh
     HARNESS_ROLE=owner .venv/bin/python harness/adopt.py
     .venv/bin/python harness/check_all.py

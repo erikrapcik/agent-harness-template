@@ -11,9 +11,13 @@ integrity lock no longer matches. This script is the owner's single step after e
   3. refuses when the update touched project state (gate record, feature list, specs,
      changes, acceptance and feature tests, eval scenarios and fixtures): a template never
      owns those files, so such a difference means a bad merge or an unrelated edit;
-  4. shows the protected files that differ from the lock and asks for confirmation;
-  5. re-locks (`integrity.py lock`) and records the version in the lock (`template`);
-  6. commits everything with the trailers `Harness-Lock: owner` and
+  4. refuses when the update removed `[project.scripts]` entries from pyproject.toml (the
+     template stopped rendering them in 2.0.0; the product's entry points are project state);
+  5. prints what config/architecture.toml still has to declare (packages in src/ that it does
+     not name, signs of LLM use); the architecture tests fail until it does;
+  6. shows the protected files that differ from the lock and asks for confirmation;
+  7. re-locks (`integrity.py lock`) and records the version in the lock (`template`);
+  8. commits everything with the trailers `Harness-Lock: owner` and
      `Harness-Template: <version>`.
 
 `harness/audit.py` reads the `Harness-Template` trailer and the lock's `template` field to
@@ -27,6 +31,7 @@ from __future__ import annotations
 import argparse
 import re
 import sys
+import tomllib
 from collections.abc import Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -34,6 +39,7 @@ from typing import Any
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
+import architecture
 import common
 import integrity
 
@@ -126,6 +132,33 @@ def conflicts(root: Path) -> list[str]:
     return found
 
 
+def _scripts(text: str | None) -> dict[str, str]:
+    if not text:
+        return {}
+    try:
+        document = tomllib.loads(text)
+    except tomllib.TOMLDecodeError:
+        return {}
+    return dict(document.get("project", {}).get("scripts", {}))
+
+
+def removed_scripts(root: Path) -> list[str]:
+    """`[project.scripts]` entries in HEAD that the working tree lost.
+
+    Up to 1.4.0 the template rendered the product's command entry point; 2.0.0 does not, so a
+    3-way merge removes an unchanged entry. The entry belongs to the product: restore it.
+    """
+    before = _scripts(common.show_file(root, "HEAD", "pyproject.toml"))
+    path = root / "pyproject.toml"
+    after = _scripts(path.read_text(encoding="utf-8") if path.exists() else None)
+    return [
+        f"pyproject.toml: the update removed [project.scripts] {name} = {target!r}; it belongs "
+        "to the product, restore it before adopting"
+        for name, target in sorted(before.items())
+        if after.get(name) != target
+    ]
+
+
 def adopted_version(cfg: common.Config) -> str:
     return str(integrity.read_lock(cfg).get("template", ""))
 
@@ -147,6 +180,16 @@ def plan(root: Path, cfg: common.Config) -> Plan:
             " (an untagged template commit; fine for testing, not for a release)"
         )
     result.problems += conflicts(root)
+    if not first:
+        result.problems += removed_scripts(root)
+    src_dir = str(cfg.get("src_dir"))
+    arch = cfg.data.get("architecture", {})
+    result.warnings += architecture.hints(
+        root,
+        src_dir,
+        str(arch.get("prompts_dir", f"{src_dir}/agent/prompts")),
+        str(cfg.data.get("evals", {}).get("target", "")),
+    )
     check = integrity.check(root, cfg)
     for mark, paths in (("+", check.added), ("M", check.modified), ("-", check.removed)):
         for rel in paths:

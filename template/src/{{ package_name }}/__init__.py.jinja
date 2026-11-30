@@ -1,13 +1,5 @@
 """{{ project_name }} product package.
 
-Layers (a layer may import only from layers below it; see INVARIANTS.md INV-007):
-
-    app         composition root, CLI, wiring of adapters to ports
-    scheduler   time-driven orchestration (ticks, jobs)
-    agent       operational harness: prompts, model runner usage, output validation, budget
-    usecases    use-case operations with side effects expressed through ports
-    domain      pure models, rules and ports (Protocols); no I/O, no clock, no LLM
-
-    infra       adapters implementing ports; imported only by app
-    testing     public test-facing helpers; nothing in src imports it
+Its structure (layers, adapters, LLM use) is declared in config/architecture.toml (INV-007).
+The first change of the product declares it; every package added here must be declared.
 """

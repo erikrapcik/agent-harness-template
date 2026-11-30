@@ -16,7 +16,7 @@ If "This session" says the previous session was interrupted by the usage limit, 
 
 ## Specific to your feature
 
-- Your feature establishes the package layout and the test-facing interface that the change's specs declare. Follow `design.md` of the change exactly; when it is silent on a detail, choose the simplest option that keeps every layer rule and say so in your progress entry. When it is silent on something that changes behavior, write a question.
+- Your feature establishes the package layout and the test-facing interface that the change's specs declare. Follow `design.md` of the change exactly; when it is silent on a detail, choose the simplest option that keeps every rule of `config/architecture.toml` (your context pack shows it; create only declared packages) and say so in your progress entry. When it is silent on something that changes behavior, write a question.
 - You may not change `pyproject.toml` or `uv.lock`. If the feature seems to need a runtime dependency, that requires an ADR and the owner: write a question.
 - Keep the skeleton minimal. Later features add behavior; you add only what your feature's requirements and acceptance tests need.
 

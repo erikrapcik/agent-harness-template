@@ -22,8 +22,12 @@ def checks(repo: ToyRepo, script: str, *args: str, **kwargs):  # type: ignore[no
     return run_script(repo.path, f"checks/{script}", *args, **kwargs)
 
 
+LLM_DECLARED = "[layers]\norder = []\n\n[llm]\nenabled = true\n"
+
+
 def with_prompt_on_main(repo: ToyRepo) -> None:
     repo.git("switch", "-q", "main")
+    repo.write("config/architecture.toml", LLM_DECLARED)
     repo.write(PROMPT_PATH, PROMPT.format(version="1.0.0", body="Be kind."))
     repo.commit("add prompt")
     repo.git("switch", "-q", "change/0001-toy")
@@ -32,6 +36,19 @@ def with_prompt_on_main(repo: ToyRepo) -> None:
 
 def prompt_report(repo: ToyRepo) -> dict:  # type: ignore[type-arg]
     return json.loads(checks(repo, "prompt_versions.py", "--json").stdout)
+
+
+def test_h20_prompt_check_is_not_active_without_declared_llm_use(toy: ToyRepo) -> None:
+    toy.write(PROMPT_PATH, PROMPT.format(version="1.0.0", body="Be kind."))
+    result = checks(toy, "prompt_versions.py")
+    assert result.returncode == 0 and "INV-013 not active" in result.stdout
+    assert prompt_report(toy) == {
+        "ok": True,
+        "active": False,
+        "errors": [],
+        "warnings": [],
+        "changed": [],
+    }
 
 
 def test_h20_unchanged_prompt_passes(toy: ToyRepo) -> None:
@@ -256,31 +273,43 @@ def test_commit_msg_hook_requires_trailer_for_relock(hooked: ToyRepo) -> None:
     assert accepted.returncode == 0, accepted.stdout + accepted.stderr
 
 
+CORE_STEPS = [
+    "ruff",
+    "format",
+    "pyright",
+    "imports",
+    "pytest",
+    "integrity",
+    "trace",
+    "change",
+    "secrets",
+    "security",
+    "lock",
+    "docs",
+]
+
+
 def test_check_all_steps(toy: ToyRepo) -> None:
     listed = run_script(toy.path, "check_all.py", "--list").stdout.split()
-    assert listed == [
-        "ruff",
-        "format",
-        "pyright",
-        "imports",
-        "pytest",
-        "integrity",
-        "trace",
-        "change",
-        "prompts",
-        "secrets",
-        "security",
-        "lock",
-        "docs",
-        "evals",
-    ]
-    ok = run_script(toy.path, "check_all.py", "--steps", "integrity,trace,secrets,change,evals")
+    assert listed == CORE_STEPS
+    ok = run_script(toy.path, "check_all.py", "--steps", "integrity,trace,secrets,change")
     assert ok.returncode == 0, ok.stdout
-    assert "SKIPPED evals" in ok.stdout
     toy.write("src/toy/config.py", f"VALUE = {fake_secrets()['github-token']!r}\n")
     failed = run_script(toy.path, "check_all.py", "--steps", "integrity,secrets")
     assert failed.returncode == 1 and "FAILED (secrets)" in failed.stdout
     assert run_script(toy.path, "check_all.py", "--steps", "nope").returncode == 2
+
+
+def test_check_all_llm_steps_exist_only_with_declared_llm_use(toy: ToyRepo) -> None:
+    inactive = run_script(toy.path, "check_all.py", "--steps", "evals")
+    assert inactive.returncode == 2
+    assert "not active" in inactive.stdout + inactive.stderr
+    toy.write("config/architecture.toml", LLM_DECLARED)
+    listed = run_script(toy.path, "check_all.py", "--list").stdout.split()
+    assert listed == [*CORE_STEPS, "prompts", "evals"]
+    ok = run_script(toy.path, "check_all.py", "--steps", "prompts,evals")
+    assert ok.returncode == 0, ok.stdout
+    assert "SKIPPED evals" in ok.stdout
 
 
 def test_pr_gate_requires_a_valid_change(toy: ToyRepo) -> None:

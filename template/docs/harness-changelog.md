@@ -4,6 +4,22 @@ The ratchet log of the development harness: what was added or removed, and why. 
 
 Since 1.3.0 the harness is distributed as a Copier template; each version here is a template tag `vX.Y.Z`. Change numbers in entries up to 1.2.0 refer to the repository the harness was extracted from, not to this project's `changes/`.
 
+## 2.0.0 (template release, 2026-11-30)
+
+Major release (README, versioning): configuration that the template rendered is removed (the fixed `[tool.importlinter]` contracts, `[project.scripts]`, the `adapter_package`, `clock_modules` and `random_modules` defaults in `[tool.harness.architecture]`), and the product's shape moves into project state. Updating a 1.4 project takes two manual owner steps before `adopt.py`: restore the product's `[project.scripts]` entry, and declare the existing architecture in `config/architecture.toml` (`docs/harness.md`, section 13).
+
+The harness no longer assumes the product's shape. Generating a second product (a library and command line that checks trades against risk rules, with no LLM and no scheduler) showed that the skeleton carried the first product's structure: fixed layers `app > scheduler > agent > usecases > domain`, `infra`, and the LLM parts always on.
+
+- `config/architecture.toml` (project state, never changed by `copier update`) declares the product's architecture: `[layers]` `order`, `adapters`, `pure`, `testing`, and `[llm] enabled`. `harness/architecture.py` reads it for every script and check. The template ships it empty.
+- The product skeleton is only the package and `testing`; no `app`, `infra`, `agent`, `scheduler` and no `[project.scripts]`. The first change of a product proposes the architecture (an ADR and the declaration in `design.md`, planner draft mode), writes the file in detail mode, and the owner approves it at gate 2. `config/**` already had exactly these permissions.
+- Every package in `src/<package>/` must be declared (new architecture test, `change.py validate`, `doctor.py`): an undeclared package would escape every import contract. An empty declaration with an empty package passes.
+- `harness/checks/layers.py` derives the import-linter contracts from the declaration and runs them (check_all step `imports`, verify static step `layers`); `--print` shows them. The fixed contracts are gone from `pyproject.toml`; contracts a project adds itself under `[tool.importlinter]` still run. Declared layers that do not exist yet are left out until a feature creates them.
+- LLM use is one switch, `[llm] enabled`. Without it INV-009, INV-010 and INV-013 are not active: the `prompts` and `evals` steps of `check_all.py` are not registered, `verify_feature.py` refuses features with eval scenarios, prompt files are not allowed in the package, and an LLM SDK import anywhere fails. The parameters stay where they were (`prompts_dir`, `llm_packages`, `[tool.harness.evals]`). The evals files ship with every project.
+- The "domain is stdlib only" rule applies to the declared `pure` layers; the adapter package, clock and random modules derive from `adapters`. The non-code file rule is split: package contents (core) and prompt front matter (INV-013).
+- INV-007 refers to the declaration; INV-009, INV-010 and INV-013 keep their IDs with "Not active until config/architecture.toml declares LLM use". ADR 0004 is amended instead of adding a numbered ADR, so template ADRs never collide with a project's own numbering.
+- Context packs show the declared architecture; the coding, initializer, planner and reviewer prompts refer to it instead of fixed layer names.
+- Update safety: `copier update` deletes files that the old template version rendered and the new one does not, even inside `_skip_if_exists` and even when the project changed them. The old skeleton paths are listed in `_exclude`, so an update leaves the product's `src/` untouched. `adopt.py` refuses when the merge removed `[project.scripts]` entries, and lists packages the declaration does not name and signs of LLM use. Migration steps: `docs/harness.md`, section 13.
+
 ## 1.4.0 (template release, 2026-11-30)
 
 Findings from the first long unattended runs, made generic for every project on the template.

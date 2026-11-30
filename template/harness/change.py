@@ -30,6 +30,7 @@ from typing import Any
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
+import architecture
 import common
 
 COMMON_SECTIONS = (
@@ -356,7 +357,38 @@ def validate(root: Path, cfg: common.Config, change: common.Change) -> Validatio
         and cls != "harness"
     ):
         errors.append(f"{change.id} has no features yet")
+    errors.extend(architecture_errors(root, cfg, features, result.warnings, cls))
     return result
+
+
+def architecture_errors(
+    root: Path,
+    cfg: common.Config,
+    features: list[dict[str, Any]],
+    warnings: list[str],
+    cls: str,
+) -> list[str]:
+    """INV-007: the change keeps config/architecture.toml valid and declares every package it
+    adds; eval scenarios need declared LLM use."""
+    try:
+        decl = architecture.load(root)
+    except architecture.DeclarationError as exc:
+        return [f"{architecture.PATH}: {problem}" for problem in exc.problems]
+    errors = architecture.undeclared(root, str(cfg.get("src_dir")), decl)
+    if not decl.llm:
+        for feature in features:
+            if feature["evals"]:
+                errors.append(
+                    f"{feature['id']} lists eval scenarios, but {architecture.PATH} declares "
+                    "no LLM use ([llm] enabled = true)"
+                )
+    if decl.empty and features and cls != "harness":
+        warnings.append(
+            f"{architecture.PATH} declares no layers yet: the first product change declares the "
+            "architecture (an ADR and the file) before a feature adds a package to "
+            f"{cfg.get('src_dir')}/"
+        )
+    return errors
 
 
 # ---------------------------------------------------------------------------

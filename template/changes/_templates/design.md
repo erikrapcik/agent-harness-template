@@ -2,7 +2,7 @@
 
 ## Architecture
 
-Which layers and modules change, and how they interact (diagram welcome).
+Which layers and modules change, and how they interact (diagram welcome). If the change declares or changes the product's architecture, the complete new content of `config/architecture.toml`.
 
 ## Data
 

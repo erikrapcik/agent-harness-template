@@ -8,9 +8,6 @@ license-files = ["LICENSE"]
 requires-python = ">={{ python_version }},<3.{{ (python_version.split('.')[1] | int) + 1 }}"
 dependencies = []
 
-[project.scripts]
-{{ package_name }} = "{{ package_name }}.app.cli:main"
-
 [dependency-groups]
 dev = [
     "bandit>=1.8.6",
@@ -82,57 +79,9 @@ addopts = ["--strict-markers", "--strict-config", "-ra", "-p", "pytester"]
 xfail_strict = true
 # Markers are registered in tests/conftest.py so they carry validation logic.
 
-# INV-007: layer boundaries (ADR 0004). AST rules for what import-linter cannot express
-# live in tests/architecture/ and use [tool.harness.architecture].
-[tool.importlinter]
-root_package = "{{ package_name }}"
-include_external_packages = true
-
-[[tool.importlinter.contracts]]
-name = "Layers: app > scheduler > agent > usecases > domain"
-type = "layers"
-layers = [
-    "{{ package_name }}.app",
-    "{{ package_name }}.scheduler",
-    "{{ package_name }}.agent",
-    "{{ package_name }}.usecases",
-    "{{ package_name }}.domain",
-]
-
-[[tool.importlinter.contracts]]
-name = "Only app imports infra"
-type = "forbidden"
-source_modules = [
-    "{{ package_name }}.scheduler",
-    "{{ package_name }}.agent",
-    "{{ package_name }}.usecases",
-    "{{ package_name }}.domain",
-]
-forbidden_modules = ["{{ package_name }}.infra"]
-
-[[tool.importlinter.contracts]]
-name = "Infra depends only on domain"
-type = "forbidden"
-source_modules = ["{{ package_name }}.infra"]
-forbidden_modules = [
-    "{{ package_name }}.app",
-    "{{ package_name }}.scheduler",
-    "{{ package_name }}.agent",
-    "{{ package_name }}.usecases",
-]
-
-[[tool.importlinter.contracts]]
-name = "Nothing in src imports {{ package_name }}.testing"
-type = "forbidden"
-source_modules = [
-    "{{ package_name }}.app",
-    "{{ package_name }}.scheduler",
-    "{{ package_name }}.agent",
-    "{{ package_name }}.usecases",
-    "{{ package_name }}.domain",
-    "{{ package_name }}.infra",
-]
-forbidden_modules = ["{{ package_name }}.testing"]
+# INV-007: layer boundaries (ADR 0004). The layers are declared in config/architecture.toml;
+# harness/checks/layers.py derives the import-linter contracts from it (check_all step
+# `imports`). Contracts the project adds itself under [[tool.importlinter.contracts]] run too.
 
 # ---------------------------------------------------------------------------
 # Development harness configuration (read by harness/ scripts)
@@ -176,12 +125,13 @@ security_severity = "high"
 max_diff_lines = 600
 
 [tool.harness.architecture]
-# Modules allowed to read the clock or randomness (INV-008) and the adapter layer (INV-007).
-clock_modules = ["{{ package_name }}.infra.clock"]
-random_modules = ["{{ package_name }}.infra.random_source"]
-adapter_package = "{{ package_name }}.infra"
+# Rule parameters. The product's shape (layers, adapters, LLM use) is config/architecture.toml.
+# Modules allowed to read the clock or randomness (INV-008); by default `clock` and
+# `random_source` in the declared adapter package. Set clock_modules and random_modules to
+# override.
+# Prompt files (INV-013) and LLM SDKs (INV-009): used once config/architecture.toml declares
+# LLM use; LLM SDKs may then be imported only by the adapter package.
 prompts_dir = "src/{{ package_name }}/agent/prompts"
-# LLM SDKs may be imported only by adapters (INV-009).
 llm_packages = ["anthropic", "openai", "claude_agent_sdk", "litellm", "google.generativeai", "mistralai", "cohere"]
 # User-facing text only in these modules (the copy catalogue loader); empty until a product change sets it.
 copy_modules = []
@@ -196,6 +146,7 @@ module_size_exceptions = {}
 schemas_dir = "src/{{ package_name }}/schemas"
 
 [tool.harness.evals]
+# Used once config/architecture.toml declares LLM use (the evals steps are registered then).
 # "module:function" called as target(scenario, context) -> str; set by the first product change.
 target = ""
 judge = ""

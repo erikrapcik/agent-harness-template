@@ -20,6 +20,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 import agent_session
+import architecture
 import common
 import integrity
 
@@ -147,6 +148,32 @@ def run_checks(root: Path) -> list[Check]:
         value = common.current_role()
         return ("OK", value) if value else ("WARN", "HARNESS_ROLE is not set (undeclared session)")
 
+    def product_architecture() -> tuple[str, str]:
+        decl, problems = architecture.load_or_empty(root)
+        if problems:
+            return "FAIL", "; ".join(problems[:5])
+        src_dir = str(cfg.get("src_dir"))
+        arch = cfg.data.get("architecture", {})
+        hints = architecture.hints(
+            root,
+            src_dir,
+            str(arch.get("prompts_dir", f"{src_dir}/agent/prompts")),
+            str(cfg.data.get("evals", {}).get("target", "")),
+        )
+        # Undeclared packages fail the architecture tests (check_all); here they only warn, so
+        # ./init.sh still works between `copier update` and the owner's declaration.
+        if hints:
+            return "WARN", "; ".join(hints)
+        if decl.empty:
+            return "OK", "no layers declared yet; the first change declares them"
+        later = architecture.not_created(root, src_dir, decl)
+        return "OK", (
+            " > ".join(decl.order)
+            + (f"; adapters {decl.adapters}" if decl.adapters else "")
+            + ("; LLM use declared" if decl.llm else "; no LLM use")
+            + (f"; not created yet: {', '.join(later)}" if later else "")
+        )
+
     def version() -> tuple[str, str]:
         path = root / "harness/VERSION"
         return (
@@ -161,6 +188,7 @@ def run_checks(root: Path) -> list[Check]:
         ("git hooks", hooks_path),
         ("feature list", features),
         ("specs", specs),
+        ("architecture", product_architecture),
         ("integrity lock", lock),
         ("local settings", local_settings),
         ("questions", questions),

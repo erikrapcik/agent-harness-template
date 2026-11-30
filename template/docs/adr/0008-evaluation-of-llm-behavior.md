@@ -6,6 +6,8 @@
 
 ## Context
 
+This decision applies to a product that declares LLM use in `config/architecture.toml` (`[llm] enabled = true`); until then the evals steps are not registered. The evals files ship with every project, so a later change can declare LLM use without a template update.
+
 The product's behavior depends on an LLM. Unit tests with a scripted model prove the wiring, not the quality of real responses. Prompt edits change behavior silently. LLM output is probabilistic, so a single passing run proves little.
 
 ## Decision
