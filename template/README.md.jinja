@@ -11,16 +11,22 @@ This repository is built through a spec-driven agent development harness. The ha
 
 ## Setup
 
+`copier copy --trust` already set this project up. A project copied with `--skip-tasks` needs one command first (git repository, first commit, `.venv`, the owner's adoption of the template), and a fresh clone needs `./init.sh`:
+
 ```
-./init.sh
-.venv/bin/python harness/doctor.py
+./init.sh --bootstrap      # only right after copier copy --skip-tasks
+./init.sh                  # a fresh clone
 .venv/bin/python harness/check_all.py
 ```
+
+Then start Claude Code as the owner (`HARNESS_ROLE=owner claude`) and type `/h:status` (`docs/developer-guide.md`).
 
 ## Harness updates
 
 ```
-copier update --defaults
+git switch -c harness/update-vX.Y.Z
+copier update --trust --skip-tasks --defaults --vcs-ref vX.Y.Z
+git diff                   # review what the template changed
 ./init.sh
 HARNESS_ROLE=owner .venv/bin/python harness/adopt.py
 ```

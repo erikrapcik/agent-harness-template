@@ -59,10 +59,18 @@ def copier(*args: str, cwd: Path = TEMPLATE) -> subprocess.CompletedProcess[str]
     return run([sys.executable, "-m", "copier", *args], cwd)
 
 
-def generate(dest: Path, ref: str = "HEAD", src: Path = TEMPLATE, **answers: str) -> Path:
+def copy(
+    dest: Path, *flags: str, ref: str = "HEAD", src: Path = TEMPLATE, **answers: str
+) -> subprocess.CompletedProcess[str]:
+    """`copier copy` with the test answers; flags decide the setup (--trust or --skip-tasks)."""
     data = {**ANSWERS, **answers}
-    flags = [arg for key, value in data.items() for arg in ("-d", f"{key}={value}")]
-    copier("copy", "--defaults", "--vcs-ref", ref, *flags, str(src), str(dest))
+    pairs = [arg for key, value in data.items() for arg in ("-d", f"{key}={value}")]
+    return copier("copy", "--defaults", "--vcs-ref", ref, *flags, *pairs, str(src), str(dest))
+
+
+def generate(dest: Path, ref: str = "HEAD", src: Path = TEMPLATE, **answers: str) -> Path:
+    """Render a project without running its setup task (fast; no network)."""
+    copy(dest, "--skip-tasks", ref=ref, src=src, **answers)
     return dest
 
 
@@ -70,15 +78,15 @@ def git(project: Path, *args: str) -> str:
     return run(["git", *args], project).stdout
 
 
-def bootstrap(project: Path) -> None:
-    """What the README tells a team to do after `copier copy`."""
+def bootstrap(project: Path) -> subprocess.CompletedProcess[str]:
+    """The one command after `copier copy --skip-tasks` (what the setup task runs)."""
+    return run(["./init.sh", "--bootstrap"], project)
+
+
+def manual_setup(project: Path) -> None:
+    """What the README told a team to do after `copier copy` up to v2.1.0 (no --bootstrap)."""
     git(project, "init", "-q", "-b", "main")
     git(project, "add", "-A")
     git(project, "commit", "-q", "-m", "Initial import from the template")
     run(["./init.sh"], project)
     run([".venv/bin/python", "harness/adopt.py", "--yes"], project, HARNESS_ROLE="owner")
-
-
-@pytest.fixture
-def workdir(tmp_path: Path) -> Path:
-    return tmp_path

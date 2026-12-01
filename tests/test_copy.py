@@ -10,7 +10,8 @@ import tomllib
 from pathlib import Path
 
 import pytest
-from conftest import ANSWERS, PACKAGE, TEMPLATE, generate
+import yaml
+from conftest import ANSWERS, PACKAGE, TEMPLATE, copy, generate
 
 # Names of the product the harness was extracted from; none may reach a generated project.
 FORBIDDEN = re.compile(r"(?i)supervisor|ai-supervisor-harness|telegram coach|erikrapcik")
@@ -187,6 +188,7 @@ def test_invalid_package_name_is_rejected(tmp_path: Path, bad: str) -> None:
             "copier",
             "copy",
             "--defaults",
+            "--skip-tasks",  # else Copier refuses for the task, before the validator runs
             "--vcs-ref",
             "HEAD",
             "-d",
@@ -203,6 +205,39 @@ def test_invalid_package_name_is_rejected(tmp_path: Path, bad: str) -> None:
         check=False,
     )
     assert proc.returncode != 0
+    assert "unsafe" not in proc.stdout + proc.stderr
+
+
+def test_setup_task_runs_on_copy_only() -> None:
+    config = yaml.safe_load((TEMPLATE / "copier.yml").read_text(encoding="utf-8"))
+    tasks = config["_tasks"]
+    assert len(tasks) == 1
+    assert tasks[0]["command"].startswith("./init.sh --bootstrap ||")
+    assert tasks[0]["when"] == "{{ _copier_operation == 'copy' }}"
+    major, minor = (int(x) for x in str(config["_min_copier_version"]).split(".")[:2])
+    assert (major, minor) >= (9, 6)  # the first Copier with _copier_operation
+
+
+def test_copy_without_trust_or_skip_tasks_is_refused(tmp_path: Path) -> None:
+    """Copier, not the template, refuses: the README names --trust and --skip-tasks."""
+    dest = tmp_path / "out"
+    proc = subprocess.run(
+        [sys.executable, "-m", "copier", "copy", "--defaults", "--vcs-ref", "HEAD",
+         "-d", "project_name=X", "-d", "owner_name=Y", str(TEMPLATE), str(dest)],
+        capture_output=True, text=True, check=False,
+    )  # fmt: skip
+    assert proc.returncode != 0
+    assert "unsafe feature" in proc.stdout + proc.stderr
+    assert not dest.exists()
+
+
+def test_copy_with_skip_tasks_names_one_setup_command(tmp_path: Path) -> None:
+    proc = copy(tmp_path / "out", "--skip-tasks")
+    out = proc.stdout + proc.stderr
+    assert "Running task" not in out
+    commands = [line.strip() for line in out.splitlines() if "./init.sh" in line]
+    assert commands == [f"cd {tmp_path / 'out'} && ./init.sh --bootstrap"]
+    assert not (tmp_path / "out/.git").exists()
 
 
 def test_python_313_variant(tmp_path: Path) -> None:

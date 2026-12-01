@@ -1,7 +1,8 @@
 # Copier template for the agent development harness.
 # Docs: README.md and docs/ in this repository.
 
-_min_copier_version: "9.4"
+# 9.6: `_copier_operation`, which keeps the setup task to `copier copy`.
+_min_copier_version: "9.6"
 _subdirectory: template
 _templates_suffix: .jinja
 _answers_file: .copier-answers.yml
@@ -48,18 +49,42 @@ _skip_if_exists:
   - tests/acceptance/**
   - tests/features/**
 
-_message_after_copy: |
-  Project "{{ project_name }}" created from the agent harness template.
+# One task, on `copier copy --trust` only: ./init.sh --bootstrap (git init -b main, the first
+# commit, ./init.sh, the owner's first adoption with adopt.py --bootstrap). Copier renders three
+# times during `copier update`, all with _copier_operation == "update", so an update runs no
+# task: the owner reviews the diff and runs adopt.py. Without --trust Copier refuses a template
+# with tasks; `copier copy --skip-tasks` copies without it, and the message names the one
+# command that does the same. A failed setup keeps the project (Copier would delete it) and
+# says how to repeat the step.
+_tasks:
+  - command: >-
+      ./init.sh --bootstrap ||
+      { echo; echo "Setup stopped (see above). The project is kept; fix the cause, then run:";
+      echo "  cd {{ _copier_conf.dst_path }} && ./init.sh --bootstrap"; }
+    when: "{{ _copier_operation == 'copy' }}"
 
-  Next steps (docs/harness.md, section 13):
-    cd {{ _copier_conf.dst_path }}
-    git init -b main && git add -A && git commit -m "Initial import from agent-harness-template"
-    ./init.sh
-    HARNESS_ROLE=owner .venv/bin/python harness/adopt.py
-    .venv/bin/python harness/check_all.py
+_message_after_copy: |
+  {% if _copier_conf.skip_tasks -%}
+  Project "{{ project_name }}" created; Copier ran no setup (--skip-tasks).
+  One command sets it up: git init, first commit, .venv, the owner's adoption of the template.
+
+    cd {{ _copier_conf.dst_path }} && ./init.sh --bootstrap
+
+  {% else -%}
+  Project "{{ project_name }}" created and set up by ./init.sh --bootstrap (output above): git
+  repository, first commit, .venv, the owner's adoption of the template. If it stopped with an
+  error, fix the cause and repeat it: cd {{ _copier_conf.dst_path }} && ./init.sh --bootstrap
+
+  {% endif -%}
+  Then start Claude Code as the owner in the project folder and type /h:status:
+
+    cd {{ _copier_conf.dst_path }} && HARNESS_ROLE=owner claude
+
+  Developer guide: docs/developer-guide.md. Setup and updates: docs/harness.md, section 13.
 
 _message_after_update: |
-  Template updated. Review the merge, then (docs/harness.md, section 13):
+  Template updated; nothing was run and nothing is committed. Review the merge (git diff),
+  then (docs/harness.md, section 13):
     Updating from 1.4.x or earlier: declare the product's existing layers in
     config/architecture.toml ([layers] order, adapters, pure; [llm] enabled = true if the
     product calls an LLM). adopt.py lists the packages that are not declared yet.

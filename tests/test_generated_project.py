@@ -1,4 +1,5 @@
-"""A generated project sets up, adopts the template and passes every check, in three product
+"""A project from `copier copy --trust` is set up and adopted by the copy itself (the setup
+task, ./init.sh --bootstrap) and passes every check with no further step, in three product
 shapes: as generated (empty declaration), a product without LLM (orderguard) and a layered
 product with a scheduler and an LLM layer. Planted architecture violations fail in each (slow).
 
@@ -11,7 +12,7 @@ import json
 from pathlib import Path
 
 import pytest
-from conftest import PACKAGE, bootstrap, generate, git, run
+from conftest import PACKAGE, copy, git, run
 from shapes import LAYERED, ORDERGUARD, code, commit_as_owner, layered_code, write_shape
 
 pytestmark = pytest.mark.slow
@@ -20,8 +21,8 @@ PY = ".venv/bin/python"
 
 @pytest.fixture(scope="module")
 def adopted(tmp_path_factory: pytest.TempPathFactory) -> tuple[Path, str]:
-    project = generate(tmp_path_factory.mktemp("gen") / "acme")
-    bootstrap(project)
+    project = tmp_path_factory.mktemp("gen") / "acme"
+    copy(project, "--trust")  # the only command: no git init, init.sh or adopt.py afterwards
     return project, git(project, "rev-parse", "HEAD").strip()
 
 
@@ -62,6 +63,19 @@ def plant(project: Path, rel: str, text: str) -> Path:
 
 
 # --- as generated ---------------------------------------------------------------------------
+
+
+def test_copy_with_trust_leaves_a_committed_adopted_project(
+    adopted: tuple[Path, str],
+) -> None:
+    project, _ = adopted
+    subjects = git(project, "log", "--format=%s").splitlines()
+    assert subjects[-1] == "Initial import from agent-harness-template"
+    assert subjects[0].startswith("harness: initial adoption of template ")
+    assert len(subjects) == 2
+    assert git(project, "branch", "--show-current").strip() == "main"
+    assert git(project, "status", "--porcelain").strip() == ""
+    assert git(project, "config", "core.hooksPath").strip() == "harness/git-hooks"
 
 
 def test_doctor_is_green(project: Path) -> None:

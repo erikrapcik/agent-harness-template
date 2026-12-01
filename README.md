@@ -18,13 +18,17 @@ The operating manual of the harness is `template/docs/harness.md.jinja` (rendere
 ## Adopting the template (a new product repository)
 
 ```
-uv tool install copier
-copier copy --vcs-ref v2.1.0 gh:<org>/agent-harness-template my-product
-cd my-product
-git init -b main && git add -A && git commit -m "Initial import from agent-harness-template"
-./init.sh
-HARNESS_ROLE=owner .venv/bin/python harness/adopt.py
-.venv/bin/python harness/check_all.py
+uv tool install copier          # 9.6 or newer
+copier copy --trust --vcs-ref v2.2.0 gh:<org>/agent-harness-template my-product
+```
+
+That is the whole setup. `--trust` lets Copier run the template's one task, on copy only: `./init.sh --bootstrap` runs `git init -b main`, makes the first commit, runs `init.sh` (`uv lock`, `.venv`, git hooks) and the owner's first adoption (`adopt.py --bootstrap`), then the doctor. `doctor.py` and `check_all.py` are green right after the copy. Then, in the project folder: `HARNESS_ROLE=owner claude` and `/h:status`.
+
+Without `--trust`, Copier refuses to copy a template with tasks. To read the template before running any of it, copy with `--skip-tasks`; the message after the copy names the one command that does the same as the task:
+
+```
+copier copy --skip-tasks --vcs-ref v2.2.0 gh:<org>/agent-harness-template my-product
+cd my-product && ./init.sh --bootstrap
 ```
 
 Copier asks five questions:
@@ -37,7 +41,7 @@ Copier asks five questions:
 | `python_version` | `.python-version`, `requires-python`, ruff and pyright targets, `init.sh` and `doctor.py` checks | 3.12 (3.13 possible) |
 | `owner_name` | LICENSE | required |
 
-`init.sh` creates `uv.lock` (`uv lock`), the virtual environment and the git hooks. `adopt.py` is the owner's step after every copy and update: it re-locks the protected files and commits with `Harness-Lock: owner` and `Harness-Template: vX.Y.Z`. Until then `doctor.py` warns that the template is not adopted and `check_all.py` fails its integrity step. The product team then opens its first change from Claude Code (next section).
+`init.sh` creates `uv.lock` (`uv lock`), the virtual environment and the git hooks. `adopt.py` re-locks the protected files and commits with `Harness-Lock: owner` and `Harness-Template: vX.Y.Z`: after a copy `--bootstrap` runs it, after an update the owner runs it after reviewing the diff. Until then `doctor.py` warns that the template is not adopted and `check_all.py` fails its integrity step. Before the setup, the `/h:` commands still work (on any Python 3.12 or newer) and `/h:status` ends with `Next: ./init.sh --bootstrap` or `Next: ./init.sh`. The product team then opens its first change from Claude Code (next section).
 
 There is no question about the product's shape. The generated package contains only `testing`, `config/architecture.toml` is empty, and there is no `[project.scripts]`. The first change decides the architecture: the planner proposes it in draft mode (an ADR and the declaration in `design.md`), writes `config/architecture.toml` in detail mode, and the owner approves it at gate 2. Until then every check passes on the empty package, and the first package added fails until it is declared. For example, a library with a command line and no LLM declares:
 
@@ -87,19 +91,20 @@ A file that an older template version rendered and the new one does not is delet
 ## How updates flow
 
 1. A harness improvement is made **in this repository**, never in a product repository: change the files under `template/`, add tests in `template/tests/harness/`, bump `template/harness/VERSION`, add an entry to `template/docs/harness-changelog.md`.
-2. Template CI (`.github/workflows/template-ci.yml`) renders a project, runs `init.sh`, `adopt.py`, `doctor.py` and the generated project's full `check_all.py`, and replays the update path from the previous release (`tests/test_update.py`).
+2. Template CI (`.github/workflows/template-ci.yml`) renders a project with `copier copy --trust` (the setup task runs `init.sh --bootstrap`), runs `doctor.py` and the generated project's full `check_all.py` with no other step, checks that `--skip-tasks` plus `./init.sh --bootstrap` gives the same project, and replays the update path from the previous release without running any task (`tests/test_setup.py`, `tests/test_update.py`).
 3. A release is a tag `vX.Y.Z` on `main`.
 4. Each product repository updates on its own schedule, on a branch, as the owner:
 
 ```
 git switch -c harness/update-vX.Y.Z
-copier update --defaults --vcs-ref vX.Y.Z
+copier update --trust --skip-tasks --defaults --vcs-ref vX.Y.Z
+git diff
 ./init.sh
 HARNESS_ROLE=owner .venv/bin/python harness/adopt.py
 .venv/bin/python harness/check_all.py
 ```
 
-then a normal pull request. From v2.0.x to v2.1.0 there is no manual step; a project that does not want approvals to open Terminal windows sets `auto_start = false` under `[tool.harness]`. `docs/update-demo.md` walks through this from v1.3.0 to v1.4.0 with exact commands; `scripts/update-demo.sh` runs them.
+then a normal pull request. An update runs no task and commits nothing: the task's condition is `copier copy` only, and `--skip-tasks` keeps tasks off whatever a later template says. `--trust` is needed only because Copier refuses to update a project whose template has tasks without it, even with `--skip-tasks`. `adopt.py` stays the owner's step after reading the diff. From v2.1.x to v2.2.0 the only change is `--trust` in this command. From v2.0.x to v2.1.0 there is no manual step; a project that does not want approvals to open Terminal windows sets `auto_start = false` under `[tool.harness]`. `docs/update-demo.md` walks through this from v1.3.0 to v1.4.0 with exact commands; `scripts/update-demo.sh` runs them.
 
 **From v1.4.x to v2.0.0 (major).** The update needs two manual owner steps before `adopt.py`:
 
@@ -127,7 +132,7 @@ Semantic versions on the template tags, equal to `harness/VERSION`:
 - **Project state is not migrated.** The template never touches `feature_list.json`, `approvals.json`, specs or changes. A future release that changes their format needs a migration script and a major version; there is none yet.
 - **Deleting a template file locally is fragile**: when the template later changes that file, the update can bring it back or conflict. Turn checks off through configuration instead.
 - **Tests guard only what they cover.** Template CI proves that a fresh project, a project with a declared architecture without LLM, a layered project with an LLM, and an updated v1.4.0 project are green, and that planted layer violations fail. It does not prove that a project with heavy local harness edits updates cleanly.
-- **Trust.** `copier update` runs no template code (no `_tasks`); `adopt.py` runs from the updated project, so the owner reviews the diff before adopting, exactly like any other harness change. The `Harness-Lock` trailer is a convention checked by hooks and CI, not a signature (see `docs/harness.md`, honest limits).
+- **Trust.** Since v2.2.0 the template has one Copier task, so Copier needs `--trust` for copy and update. On copy it runs `./init.sh --bootstrap` (which also runs `uv` and the template's own `adopt.py`). On update `--skip-tasks` turns tasks off and the task's condition excludes updates too. `--trust` would still allow `_migrations` a later version might add; there are none, and the changelog would name them. Trusting a template version means trusting its authors. `--skip-tasks` on copy runs nothing until the owner runs `./init.sh --bootstrap`. `adopt.py` runs from the updated project, so the owner reviews the diff before adopting, exactly like any other harness change. The `Harness-Lock` trailer is a convention checked by hooks and CI, not a signature (see `docs/harness.md`, honest limits).
 - **Scope.** The template covers Python products built with uv and Claude Code. Other languages, other agent runtimes, deployment and runtime operations of the product are not covered.
 - **Negative tests about the future are a written rule only.** The coding prompt forbids feature tests that assert something from a later feature does not exist yet, and the reviewer reports them as major, but no automated check enforces it. A test like that can still pass verification and be frozen until a reviewer catches it.
 - **The diff size cap is a blunt measure.** It counts changed lines, not complexity. Over the cap the loop asks to split the feature (a question to the owner); it never raises the cap on its own. A feature that is legitimately large needs the owner to split it or to change `max_diff_lines`.
@@ -138,7 +143,7 @@ Semantic versions on the template tags, equal to `harness/VERSION`:
 ## Repository layout
 
 ```
-copier.yml                    questions, project state list, messages
+copier.yml                    questions, project state list, the setup task, messages
 template/                     what is rendered into a product repository
 tests/                        template tests (copy, generated project, update path)
 scripts/update-demo.sh        the update demo, end to end
@@ -152,7 +157,7 @@ docs/backlog.md               candidates for the next template releases
 ```
 uv sync
 uv run pytest -m "not slow"   # rendering, variables, project state, no product names (seconds)
-uv run pytest                 # plus init.sh, adopt, doctor, check_all and the update path (minutes, network)
+uv run pytest                 # plus copy --trust, init.sh --bootstrap, doctor, check_all and the update path (minutes, network)
 ```
 
 Before a release is tagged, `TEMPLATE_UPDATE_REF` (default `HEAD`) is the update target of `tests/test_update.py` and `TEMPLATE_BASE_REF` (default `v1.4.0`) its starting version.

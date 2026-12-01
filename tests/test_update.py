@@ -17,7 +17,7 @@ import subprocess
 from pathlib import Path
 
 import pytest
-from conftest import PACKAGE, bootstrap, copier, generate, git, run
+from conftest import PACKAGE, copier, generate, git, manual_setup, run
 from shapes import LAYERED, PROMPT
 
 pytestmark = pytest.mark.slow
@@ -67,7 +67,7 @@ def snapshot(project: Path) -> dict[str, str]:
 @pytest.fixture(scope="module")
 def updated(tmp_path_factory: pytest.TempPathFactory) -> dict[str, object]:
     project = generate(tmp_path_factory.mktemp("upd") / "acme", ref=BASE)
-    bootstrap(project)
+    manual_setup(project)
     owner = {"HARNESS_ROLE": "owner"}
     py = ".venv/bin/python"
     # Project state the update must not touch: a change opened through the workflow, a question,
@@ -94,7 +94,12 @@ def updated(tmp_path_factory: pytest.TempPathFactory) -> dict[str, object]:
     version_before = (project / "harness/VERSION").read_text().strip()
 
     git(project, "switch", "-q", "-c", "harness/update")
-    copier("update", "--defaults", "--vcs-ref", TARGET, cwd=project)
+    head_before_update = git(project, "rev-parse", "HEAD").strip()
+    # The documented command (docs/harness.md, section 13). --trust only satisfies Copier's
+    # check for a template with tasks; the setup task runs on `copy` only.
+    update = copier("update", "--trust", "--defaults", "--vcs-ref", TARGET, cwd=project)
+    head_after_update = git(project, "rev-parse", "HEAD").strip()
+    lock_after_update = json.loads((project / "harness/protected.lock").read_text())
     run(["./init.sh"], project)
     refused = run([py, "harness/adopt.py", "--yes"], project, check=False, **owner)
     pyproject_after_merge = (project / "pyproject.toml").read_text()
@@ -111,7 +116,19 @@ def updated(tmp_path_factory: pytest.TempPathFactory) -> dict[str, object]:
         "refused": refused,
         "pyproject_after_merge": pyproject_after_merge,
         "adopt": adopt.stdout,
+        "update_output": update.stdout + update.stderr,
+        "commits_by_update": head_before_update != head_after_update,
+        "lock_template_after_update": lock_after_update.get("template"),
     }
+
+
+def test_update_runs_no_task_and_adopts_nothing(updated: dict[str, object]) -> None:
+    """The setup task (init.sh --bootstrap) is for `copier copy` only: an update commits
+    nothing and leaves the lock at the old version until the owner runs adopt.py."""
+    assert "Running task" not in str(updated["update_output"])
+    assert "bootstrap" not in str(updated["update_output"])
+    assert updated["commits_by_update"] is False
+    assert updated["lock_template_after_update"] == BASE
 
 
 def test_harness_was_updated(updated: dict[str, object]) -> None:
