@@ -2,15 +2,23 @@
 
 Usage:
   change.py new <slug> --class fix|minor|major|harness [--from-idea F0xx ...]
+                [--brief TEXT|PATH] [--no-start]
   change.py list [--status STATUS] [--json]
   change.py show NNNN
   change.py validate [NNNN] [--json]
   change.py ready NNNN                     planner: validate, then status ready-for-gate-2
-  change.py approve NNNN --gate 1|2        owner only
+  change.py approve NNNN --gate 1|2 [--no-start]   owner only
   change.py close NNNN                     all features done, trace and check_all green
   change.py mark-merged NNNN               owner only, last commit on the change branch
   change.py reject NNNN --reason TEXT      owner only
   change.py withdraw NNNN --reason TEXT    owner only
+
+Starting the next step (harness 2.1.0, harness/launch.py): `new` with a brief writes it to
+changes/NNNN-slug/brief.md and starts the planner (draft mode for major and harness, detail
+mode for fix and minor); `approve --gate 1` starts the planner in detail mode; `approve --gate
+2` starts the coding loop and a status window. `--no-start` or `[tool.harness] auto_start =
+false` only prints the command. The decision is recorded and committed first; a failed start
+never undoes it.
 
 Exit codes: 0 ok, 1 validation or check failed, 2 usage error or blocked.
 """
@@ -407,7 +415,25 @@ def next_number(root: Path) -> int:
     return max(numbers, default=0) + 1
 
 
-def cmd_new(root: Path, cfg: common.Config, slug: str, cls: str, ideas: Sequence[str]) -> int:
+def read_brief(root: Path, brief: str) -> str:
+    """The brief: the content of an existing file (absolute or from the root), else the text."""
+    candidate = Path(brief).expanduser()
+    if not candidate.is_absolute():
+        candidate = root / candidate
+    if len(brief) < 1024 and candidate.is_file():
+        return candidate.read_text(encoding="utf-8")
+    return brief
+
+
+def cmd_new(
+    root: Path,
+    cfg: common.Config,
+    slug: str,
+    cls: str,
+    ideas: Sequence[str],
+    brief: str | None = None,
+    no_start: bool = False,
+) -> int:
     common.require_owner("change.py new")
     if not re.fullmatch(r"[a-z0-9]+(-[a-z0-9]+)*", slug):
         raise common.UsageError("slug must be lowercase words separated by hyphens")
@@ -443,11 +469,31 @@ def cmd_new(root: Path, cfg: common.Config, slug: str, cls: str, ideas: Sequence
             text.replace("NNNN. Title", f"{change_id[:4]}. {slug.replace('-', ' ')}"),
             encoding="utf-8",
         )
+    if brief is not None and brief.strip():
+        text = read_brief(root, brief).strip()
+        (target / "brief.md").write_text(
+            f"# Brief for {change_id}\n\nThe owner's request, as given to `change.py new`.\n\n"
+            f"{text}\n",
+            encoding="utf-8",
+        )
     common.save_approval(root, change_id, opened=common.now_utc())
     relock_and_commit(root, cfg, f"{change_id[:4]}: open change {slug} ({cls})")
     print(f"created changes/{change_id} on branch {cfg.branch_prefix}{change_id}")
-    print("Next: write proposal.md (planner draft mode or interactively).")
+    if brief is None or not brief.strip():
+        print("Next: write proposal.md (planner draft mode or interactively).")
+        return common.EXIT_OK
+    launch_next(root, cfg, change_id, "plan", no_start)
     return common.EXIT_OK
+
+
+def launch_next(root: Path, cfg: common.Config, change_id: str, step: str, no_start: bool) -> None:
+    """Start the step that follows an owner decision; the decision is already committed."""
+    launch = common.load_harness_module("launch")
+    change = common.find_change(root, change_id)
+    try:
+        launch.start(root, cfg, step, change=change, no_start=no_start)
+    except (common.UsageError, common.HarnessError) as exc:
+        print(f"Not started: {exc}")
 
 
 def print_validation(result: Validation, as_json: bool) -> None:
@@ -555,7 +601,9 @@ def relock_and_commit(root: Path, cfg: common.Config, message: str) -> None:
     commit(root, message, "Harness-Lock: owner")
 
 
-def cmd_approve(root: Path, cfg: common.Config, change: common.Change, gate: int) -> int:
+def cmd_approve(
+    root: Path, cfg: common.Config, change: common.Change, gate: int, no_start: bool = False
+) -> int:
     common.require_owner("change.py approve")
     if not common.is_clean(root):
         raise common.UsageError("the working tree is not clean; commit first")
@@ -580,6 +628,7 @@ def cmd_approve(root: Path, cfg: common.Config, change: common.Change, gate: int
         )
         relock_and_commit(root, cfg, f"{change.number}: gate 1 approved")
         print(f"{change.id}: gate 1 approved and recorded in {common.APPROVALS}")
+        launch_next(root, cfg, change.id, "plan", no_start)
         return common.EXIT_OK
     if record["gate2"]:
         raise common.UsageError(f"{change.id}: gate 2 is already approved ({record['gate2']})")
@@ -597,6 +646,7 @@ def cmd_approve(root: Path, cfg: common.Config, change: common.Change, gate: int
     print(
         f"{change.id}: gate 2 approved and recorded in {common.APPROVALS}; protected files re-locked"
     )
+    launch_next(root, cfg, change.id, "build", no_start)
     return common.EXIT_OK
 
 
@@ -757,6 +807,8 @@ def main(argv: Sequence[str] | None = None) -> int:
     p_new.add_argument("slug")
     p_new.add_argument("--class", dest="cls", required=True, choices=common.CHANGE_CLASSES)
     p_new.add_argument("--from-idea", dest="ideas", action="append", default=[])
+    p_new.add_argument("--brief", help="the request in plain words, or a path to a brief file")
+    p_new.add_argument("--no-start", action="store_true", help="do not start the planner")
     p_list = sub.add_parser("list", help="list changes")
     p_list.add_argument("--status", choices=common.CHANGE_STATUSES)
     p_list.add_argument("--json", action="store_true")
@@ -770,6 +822,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     p_approve = sub.add_parser("approve", help="owner only: approve a gate")
     p_approve.add_argument("change")
     p_approve.add_argument("--gate", type=int, required=True, choices=[1, 2])
+    p_approve.add_argument("--no-start", action="store_true", help="do not start the next step")
     p_close = sub.add_parser("close", help="mark implemented and print the PR description")
     p_close.add_argument("change")
     p_merged = sub.add_parser("mark-merged", help="owner only: final status merged")
@@ -783,7 +836,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     root = common.find_root()
     cfg = common.load_config(root)
     if args.command == "new":
-        return cmd_new(root, cfg, args.slug, args.cls, args.ideas)
+        return cmd_new(root, cfg, args.slug, args.cls, args.ideas, args.brief, args.no_start)
     if args.command == "list":
         changes = [
             c for c in common.list_changes(root) if not args.status or c.status == args.status
@@ -808,7 +861,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     if args.command == "ready":
         return cmd_ready(root, cfg, change)
     if args.command == "approve":
-        return cmd_approve(root, cfg, change, args.gate)
+        return cmd_approve(root, cfg, change, args.gate, args.no_start)
     if args.command == "close":
         return cmd_close(root, cfg, change)
     if args.command == "mark-merged":

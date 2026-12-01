@@ -32,11 +32,12 @@ NETWORK = {"curl", "wget", "nc", "ncat", "telnet", "ftp", "scp", "sftp", "ssh"}
 PRIVILEGE = {"sudo", "su", "doas"}
 INPLACE = {"sed", "gsed", "perl"}
 PYTHONS = re.compile(r"^(?:.*/)?python(?:3(?:\.\d+)?)?$")
-OWNER_ONLY_SCRIPTS = ("run_agent_loop.py", "plan.py")
+OWNER_ONLY_SCRIPTS = ("run_agent_loop.py", "plan.py", "launch.py")
 OWNER_SCRIPTS = (
     ("integrity.py", {"lock"}),
     ("change.py", {"approve", "mark-merged", "reject", "withdraw", "new", "close"}),
     ("gen_docs.py", {"--write"}),
+    ("flow.py", {"answer"}),
 )
 INSTALLERS: tuple[tuple[str, set[str]], ...] = (
     ("pip", {"install", "uninstall"}),

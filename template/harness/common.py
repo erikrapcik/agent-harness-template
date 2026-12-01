@@ -74,6 +74,9 @@ DEFAULT_CONFIG: dict[str, Any] = {
     "pytest_cmd": ["uv", "run", "pytest"],
     "check_all_cmd": [".venv/bin/python", "harness/check_all.py"],
     "minor_max_reqs": 3,
+    # Harness 2.1.0: an owner decision (change.py new with a brief, approve) starts the next
+    # step in a new Terminal window (harness/launch.py); false only prints the command.
+    "auto_start": True,
     "models": {"planner": "opus", "reviewer": "opus", "initializer": "sonnet", "coding": "sonnet"},
     "loop": {
         "max_sessions": 10,

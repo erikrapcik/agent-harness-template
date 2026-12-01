@@ -1,14 +1,8 @@
 ---
-description: Harness status: features, changes, questions, integrity
-allowed-tools: Bash(.venv/bin/python harness/*)
+description: Where the current change stands, and the one next step (Next line)
+allowed-tools: Bash(.venv/bin/python harness/flow.py *)
 ---
 
-Current harness status:
+!`.venv/bin/python harness/flow.py status`
 
-- Features: !`.venv/bin/python harness/verify_feature.py --status --short`
-- Next feature: !`.venv/bin/python harness/verify_feature.py --next || true`
-- Changes: !`.venv/bin/python harness/change.py list`
-- Integrity: !`.venv/bin/python harness/integrity.py status`
-- Doctor: !`.venv/bin/python harness/doctor.py || true`
-
-Summarize this for the owner in a few lines: what is in progress, what is blocked and why, and the single most useful next action. Do not run anything else.
+Show the output above to the developer exactly as it is, in a code block. Do not summarize, reorder or add steps; the last line is the next step.

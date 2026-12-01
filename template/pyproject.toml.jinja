@@ -93,6 +93,10 @@ package = "{{ package_name }}"
 src_dir = "src/{{ package_name }}"
 python = ".venv/bin/python"
 main_branch = "main"
+# Harness 2.1.0: an owner decision starts the next step in a new Terminal window (macOS,
+# harness/launch.py): the planner after `change.py new` with a brief and after gate 1, the
+# coding loop after gate 2. false only prints the command to run.
+auto_start = true
 
 [tool.harness.models]
 planner = "opus"

@@ -36,5 +36,6 @@ def clean_env(**overrides: str) -> dict[str, str]:
     env = {key: value for key, value in os.environ.items() if not is_stripped(key)}
     env["HARNESS_PRIVATE_DENYLIST"] = EMPTY_DENYLIST
     env["HARNESS_NOTIFY"] = "0"  # no desktop notifications from tests (change 0008)
+    env["HARNESS_AUTO_START"] = "0"  # no Terminal windows from tests (harness 2.1.0)
     env.update(overrides)
     return env

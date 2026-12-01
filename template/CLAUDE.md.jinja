@@ -61,7 +61,7 @@ All harness scripts run with the project interpreter: `.venv/bin/python harness/
 | Tests | `uv run pytest` |
 | Lint and types | `uv run ruff check .`, `uv run ruff format --check .`, `uv run pyright` |
 
-Interactive slash commands live in `.claude/commands/h/` (`/h:status`, `/h:next`, `/h:review`, ...).
+Interactive slash commands live in `.claude/commands/h/` (`/h:status`, `/h:approve`, `/h:implement`, `/h:review`, ...; `docs/developer-guide.md`). A `/h:` command that shows a `Run:` line runs exactly that command and nothing else.
 
 ## Writing style
 

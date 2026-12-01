@@ -67,15 +67,15 @@ any state --> rejected | withdrawn
 
 | Command | Effect |
 |---|---|
-| `change.py new <slug> --class <c> [--from-idea F0xx ...]` | owner only: allocate the next ID, create the folder from templates, create and switch to the branch, record it as opened |
+| `change.py new <slug> --class <c> [--from-idea F0xx ...] [--brief TEXT\|PATH] [--no-start]` | owner only: allocate the next ID, create the folder from templates, create and switch to the branch, record it as opened; with a brief, save it as `brief.md` and start the planner (harness 2.1.0) |
 | `change.py list [--status <s>]`, `change.py show NNNN` | inspect changes |
 | `change.py validate [NNNN]` | front matter, sections, spec impact vs diff, class heuristics, REQ coverage by acceptance markers, feature REQ references, protected files vs class |
-| `change.py approve NNNN --gate 1\|2` | owner only |
+| `change.py approve NNNN --gate 1\|2 [--no-start]` | owner only; then starts the next step in a new Terminal window: the planner in detail mode after gate 1, the coding loop and a status window after gate 2 (`harness/launch.py`, harness 2.1.0) |
 | `change.py close NNNN` | owner only: all features `done`, `trace.py --strict` and `check_all.py` green; records `implemented`, re-locks, prints the PR description |
 | `change.py mark-merged NNNN`, `reject NNNN --reason ...`, `withdraw NNNN --reason ...` | final states |
 
 ## 7. Typical paths
 
-- **New capability:** `change.py new <slug> --class major` (or `/h:change` interactively), planner draft mode writes the proposal, gate 1, planner detail mode, gate 2, coding loop, `close`, PR, merge.
+- **New capability:** `change.py new <slug> --class major` (or `/h:new` in Claude Code, `docs/developer-guide.md`), planner draft mode writes the proposal, gate 1, planner detail mode, gate 2, coding loop, `close`, PR, merge.
 - **Bug:** `change.py new <slug> --class fix`, write a failing acceptance test that reproduces the bug against the existing requirement plus one `fix` feature, gate 2, coding loop, `close`, merge.
 - **Harness improvement:** `change.py new <slug> --class harness`, owner-driven, both gates recorded, `harness/VERSION` bump, changelog entry.

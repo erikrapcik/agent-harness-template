@@ -10,6 +10,7 @@ What a generated repository gets:
 - **Unattended loops** for planning and coding, with usage limit handling, a stop on a red regression with an open question, and resumable planner sessions.
 - **Audit**: `harness/audit.py <change>` reports gates, sessions (role, model, turns, cost), commits, verification, review findings, questions, and the harness version a change was built with.
 - **A product shape the project decides**: `config/architecture.toml` declares the layers, the adapter package and whether the product calls an LLM. Import contracts, architecture tests and the LLM checks derive from it; the template ships it empty, and the product's first change declares it at gate 2.
+- **A developer interface in Claude Code only**: `/h:status` always ends with `Next: <command>`, one `/h:` command per step, and an approval starts the next agent in a new Terminal window (`docs/developer-guide.md` in a generated project).
 - **CI** that runs exactly what `harness/check_all.py` runs locally.
 
 The operating manual of the harness is `template/docs/harness.md.jinja` (rendered into every project as `docs/harness.md`).
@@ -18,7 +19,7 @@ The operating manual of the harness is `template/docs/harness.md.jinja` (rendere
 
 ```
 uv tool install copier
-copier copy --vcs-ref v2.0.0 gh:<org>/agent-harness-template my-product
+copier copy --vcs-ref v2.1.0 gh:<org>/agent-harness-template my-product
 cd my-product
 git init -b main && git add -A && git commit -m "Initial import from agent-harness-template"
 ./init.sh
@@ -36,7 +37,7 @@ Copier asks five questions:
 | `python_version` | `.python-version`, `requires-python`, ruff and pyright targets, `init.sh` and `doctor.py` checks | 3.12 (3.13 possible) |
 | `owner_name` | LICENSE | required |
 
-`init.sh` creates `uv.lock` (`uv lock`), the virtual environment and the git hooks. `adopt.py` is the owner's step after every copy and update: it re-locks the protected files and commits with `Harness-Lock: owner` and `Harness-Template: vX.Y.Z`. Until then `doctor.py` warns that the template is not adopted and `check_all.py` fails its integrity step. The product team then opens its first change with `harness/plan.py`.
+`init.sh` creates `uv.lock` (`uv lock`), the virtual environment and the git hooks. `adopt.py` is the owner's step after every copy and update: it re-locks the protected files and commits with `Harness-Lock: owner` and `Harness-Template: vX.Y.Z`. Until then `doctor.py` warns that the template is not adopted and `check_all.py` fails its integrity step. The product team then opens its first change from Claude Code (next section).
 
 There is no question about the product's shape. The generated package contains only `testing`, `config/architecture.toml` is empty, and there is no `[project.scripts]`. The first change decides the architecture: the planner proposes it in draft mode (an ADR and the declaration in `design.md`), writes `config/architecture.toml` in detail mode, and the owner approves it at gate 2. Until then every check passes on the empty package, and the first package added fails until it is declared. For example, a library with a command line and no LLM declares:
 
@@ -53,6 +54,24 @@ enabled = false
 A product with a scheduler and an LLM layer declares `order = ["app", "scheduler", "agent", "usecases", "domain"]` and `[llm] enabled = true`; that gives exactly the contracts the template fixed up to v1.4.0. `[llm] enabled` is the only switch for the LLM parts (INV-009, INV-010, INV-013, prompt versions, evals); the evals files ship with every project, so a later change can turn LLM use on without a template update.
 
 An existing repository adopts the template by generating into an empty directory and moving its product code and history over; Copier has no in-place adoption of foreign files.
+
+## A change, end to end
+
+The developer works only in Claude Code, started as the owner in the project folder (`HARNESS_ROLE=owner claude`), and needs one command: `/h:status`. Its last line is always `Next: <command>`, derived from the change's recorded state. Every command that records a decision or starts an agent asks for confirmation first; agents never run inside this session, they run in a new Terminal window that the approval opens.
+
+| You type | What happens |
+|---|---|
+| `/h:new greeting Add a greeting command` (or a path to a brief file) | Claude proposes a class, you confirm. The change `0001-greeting` and its branch are created, the brief is saved, and the planner starts in a new window (draft mode for `major`, detail mode for `fix` and `minor`). |
+| `/h:status` | `Next: /h:proposal` once the planner has written the proposal (`major` and `harness`). |
+| `/h:proposal` | The files to read (`brief.md`, `proposal.md`, `design.md`, new ADRs), the planner's open questions, the gate 1 checklist. |
+| `/h:approve` | Gate 1 is recorded and committed; the planner starts in detail mode in a new window. |
+| `/h:spec` | New and changed requirements, acceptance tests with their markers, features, `config/` changes, reviewer findings, `validate`, the gate 2 checklist. |
+| `/h:approve` | Gate 2 is recorded, the protected files are re-locked; the coding loop starts in one new window (under `caffeinate -i`) and `status.py --watch` in another. |
+| `/h:questions`, `/h:answer Q-001 <text>`, `/h:build` | Only when an agent asked something: answer it (recorded and committed), then start the loop again. |
+| `/h:close` | The change is closed (all features verified, `trace` and `check_all` green). You get the PR text and the exact `git push` and `gh pr create` commands, which you run yourself. |
+| `/h:merged` | After the PR is merged: the final status is committed on the change branch. `Next: git switch main`. |
+
+Outside macOS, or with `auto_start = false` under `[tool.harness]`, nothing starts by itself: the approval prints the exact command to run in a plain terminal. `/h:help` shows the developer guide with what to read and check at each step.
 
 ## What the template owns and what the project owns
 
@@ -80,7 +99,7 @@ HARNESS_ROLE=owner .venv/bin/python harness/adopt.py
 .venv/bin/python harness/check_all.py
 ```
 
-then a normal pull request. `docs/update-demo.md` walks through this from v1.3.0 to v1.4.0 with exact commands; `scripts/update-demo.sh` runs them.
+then a normal pull request. From v2.0.x to v2.1.0 there is no manual step; a project that does not want approvals to open Terminal windows sets `auto_start = false` under `[tool.harness]`. `docs/update-demo.md` walks through this from v1.3.0 to v1.4.0 with exact commands; `scripts/update-demo.sh` runs them.
 
 **From v1.4.x to v2.0.0 (major).** The update needs two manual owner steps before `adopt.py`:
 
