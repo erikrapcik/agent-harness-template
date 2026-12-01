@@ -18,7 +18,10 @@ The developer interface. Used as a developer, the flow was unusable: after every
 - **`docs/developer-guide.md`**: one page for a developer who sees the harness for the first time (step, command, what happens, what to read, what to check, next step), and why the approval starts the agents, not an agent.
 - Tests (`tests/harness/test_launch_flow.py`): a fake `osascript` checks the command line of every trigger, the clean environment, `--no-start`, `auto_start = false`, the fallback outside macOS and on failure, and that `launch.py` is owner only; `/h:status` gives the expected `Next:` line for every state; every command named in the developer guide and in `flow.py` exists; no command runs an owner decision while it expands. Harness tests set `HARNESS_AUTO_START=0`, so no test opens a window.
 
-Updating from 2.0.x: no manual step. A project that does not want windows to open sets `auto_start = false` under `[tool.harness]`. Muscle memory for `/h:change` and `/h:next` moves to `/h:new` and `/h:implement`.
+Updating from 2.0.x: no manual step, but two behavior changes to know:
+
+- **`approve` starts the next step after the update.** `auto_start` defaults to `true`, so `change.py approve` (and `new` with a brief) opens a Terminal window and starts the planner or the coding loop right after recording the decision. This is deliberate: the approval is the trigger, and a default of `false` would keep the old manual flow for everyone who does not find the key. A project that wants the old behavior sets `auto_start = false` under `[tool.harness]`; the exact command is then printed instead.
+- **`/h:change` and `/h:next` are renamed without aliases** to `/h:new` and `/h:implement`. No project used the template when 2.1.0 was released, so there was nobody to protect, and aliases would keep two names for one step in a command set whose point is one obvious command per step. `/h:next` in particular would be confused with the `Next:` line of `/h:status`. `copier update` deletes the old command files.
 
 ## 2.0.0 (template release, 2026-11-30)
 
