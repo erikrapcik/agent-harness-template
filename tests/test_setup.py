@@ -52,8 +52,9 @@ def test_copy_without_trust_runs_nothing_and_names_one_command(
     commands = [line.strip() for line in out.splitlines() if "./init.sh" in line]
     assert len(commands) == 1, commands
     assert commands[0].endswith("&& ./init.sh --bootstrap")
+    message = out[out.index('Project "') :]  # Copier lists the rendered files before it
     for manual_step in ("git init -b", "git commit", "adopt.py", "check_all"):
-        assert manual_step not in out
+        assert manual_step not in message
 
 
 def test_copy_with_trust_runs_the_same_command(projects: dict[str, object]) -> None:
