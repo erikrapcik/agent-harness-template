@@ -21,7 +21,6 @@
       "Bash(.venv/bin/python harness/flow.py next *)",
       "Bash(.venv/bin/python harness/flow.py proposal *)",
       "Bash(.venv/bin/python harness/flow.py spec *)",
-      "Bash(.venv/bin/python harness/flow.py approve *)",
       "Bash(.venv/bin/python harness/flow.py build *)",
       "Bash(.venv/bin/python harness/flow.py plan *)",
       "Bash(.venv/bin/python harness/flow.py questions *)",
